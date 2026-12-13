@@ -6,7 +6,7 @@ export const ACTIVITIES = [
     summary: 'A small repair job gives a former builder or maintenance worker a familiar task with a clear finish.',
     steps: [
       'Pick one loose screw on a sturdy item, such as a chair or cabinet handle.',
-      'Set the item on a table and place a hand screwdriver within easy reach.',
+      'Bring a small item to the table, or sit beside the cabinet.',
       'Say what needs doing in one short sentence and show a single turn.',
       'Let the person turn the screwdriver at an easy pace.',
       'Say thank you for the repair and put the screwdriver away when finished.',
@@ -25,7 +25,7 @@ export const ACTIVITIES = [
     cost: 0,
     goodFor: ['restless', 'short'],
     keywords: ['fix', 'repair', 'tools', 'screwdriver', 'handyman', 'workshop', 'carpenter'],
-    safety: 'Use a hand screwdriver only, no power tools, and stay beside the person.',
+    safety: 'Use a hand screwdriver only, no power tools, stay beside the person, and keep spare screws out of reach.',
     source: 'afa_guide',
   },
   {
@@ -124,7 +124,7 @@ export const ACTIVITIES = [
       'Stack the pile and say what a help it was.',
     ],
     categories: ['household'],
-    occupations: ['homemaking'],
+    occupations: ['homemaking', 'health_caring'],
     stages: ['early', 'middle'],
     adapt: {
       early: 'Add washcloths and pillowcases, and sort the piles by size.',
@@ -184,7 +184,7 @@ export const ACTIVITIES = [
     stages: ['early', 'middle'],
     adapt: {
       early: 'Ask the person to sweep a whole room and choose where to start.',
-      middle: 'Mark one small patch with a mat and ask for just that area.',
+      middle: 'Point to one small patch.',
     },
     seated: false, needsHands: true, needsVision: false, needsHearing: false,
     setting: 'indoor',
@@ -220,7 +220,7 @@ export const ACTIVITIES = [
     cost: 0,
     goodFor: ['restless', 'short'],
     keywords: ['table', 'cleaning', 'wiping', 'cloth', 'rubbing', 'fidgeting', 'chores'],
-    safety: null,
+    safety: 'Use a dry or water-damp cloth only, no cleaning spray.',
     source: 'alz_assoc',
   },
   {
@@ -398,7 +398,7 @@ export const ACTIVITIES = [
     title: 'Play a familiar instrument',
     summary: 'A musician may still play songs learned long ago, which can bring pride and enjoyment.',
     steps: [
-      'Place the instrument within easy reach, such as a piano.',
+      'Seat the person at the piano, or place a small instrument within reach.',
       'Play a few notes of a song from the past to begin.',
       'Invite the person to join, or let the person lead.',
       'Accept wrong notes without comment.',
@@ -433,7 +433,7 @@ export const ACTIVITIES = [
       'Stay for as long as the person seems at ease.',
     ],
     categories: ['sensory', 'conversation'],
-    occupations: ['health_caring'],
+    occupations: [],
     stages: ['late'],
     adapt: {
       late: 'Let the person set the pace, and skip touch if it is not welcome.',
@@ -509,7 +509,7 @@ export const ACTIVITIES = [
     title: 'Coffee and the newspaper',
     summary: 'A familiar morning pairing can still be enjoyable even when following every article is hard.',
     steps: [
-      'Pour a cup of coffee or tea and let it cool a little.',
+      'Serve the coffee or tea warm, not hot, in a sturdy mug filled halfway.',
       'Sit at a table with the paper spread out.',
       'Point to a photo or headline and read it aloud.',
       'Welcome any comment, but keep the focus on enjoyment.',
@@ -529,7 +529,7 @@ export const ACTIVITIES = [
     cost: 0,
     goodFor: ['calm'],
     keywords: ['newspaper', 'coffee', 'news', 'morning', 'tea', 'paper', 'crossword'],
-    safety: 'Check that the drink is not too hot before handing over the cup.',
+    safety: 'Serve the drink warm, not hot, in a sturdy mug filled halfway, and stay close.',
     source: 'alz_assoc',
   },
   {
@@ -619,8 +619,8 @@ export const ACTIVITIES = [
   },
   {
     id: 'comfort-with-a-doll-or-stuffed-animal',
-    title: 'Comfort with a doll',
-    summary: 'A soft doll or stuffed animal can bring comfort and a chance to care for someone.',
+    title: 'Doll or stuffed animal comfort',
+    summary: 'A soft doll or stuffed animal can bring comfort and something to care for.',
     steps: [
       'Choose a soft doll or stuffed animal with no small parts.',
       'Offer it gently and say something warm about it.',
@@ -629,7 +629,7 @@ export const ACTIVITIES = [
       'Put it away quietly if the person seems upset by it.',
     ],
     categories: ['nurturing', 'sensory'],
-    occupations: ['health_caring'],
+    occupations: [],
     stages: ['early', 'middle', 'late'],
     adapt: {
       early: 'Let the person choose a stuffed animal that matches a past pet.',
@@ -756,7 +756,7 @@ export const ACTIVITIES = [
     cost: 0,
     goodFor: ['restless'],
     keywords: ['yard', 'lawn', 'garden', 'farm', 'weeding', 'outdoors', 'farmer'],
-    safety: 'Stay close outdoors, and use light hand tools only, never power tools.',
+    safety: 'Use gloves and blunt tools only (no shears, pruners or power tools), work in shade, offer water often and stay close.',
     source: 'alz_assoc',
   },
   {
@@ -784,7 +784,7 @@ export const ACTIVITIES = [
     cost: 1,
     goodFor: ['calm'],
     keywords: ['flowers', 'bouquet', 'vase', 'roses', 'garden', 'florist', 'arranging'],
-    safety: 'Trim the stems yourself and stay close, since clippings are small.',
+    safety: 'Trim the stems yourself and stay close, since clippings are small. Remove thorns and leave out plants that are unsafe to eat.',
     source: 'afa_guide',
   },
   {
@@ -867,7 +867,7 @@ export const ACTIVITIES = [
     cost: 1,
     goodFor: ['restless', 'short'],
     keywords: ['balloon', 'ball', 'catch', 'game', 'toss', 'volleyball', 'baseball'],
-    safety: 'Pick up any broken balloon pieces right away, since small scraps can be swallowed.',
+    safety: 'Pick up any broken balloon pieces right away, since small scraps can be swallowed. Do not overfill, since a pop can startle, and skip latex balloons if there is an allergy.',
     source: 'afa_guide',
   },
   {
@@ -887,7 +887,7 @@ export const ACTIVITIES = [
     adapt: {
       early: 'Add a favorite song and a few more stretches.',
       middle: 'Show just one or two stretches and repeat those.',
-      late: 'If welcomed, move one arm gently along with the person for a short while.',
+      late: 'Raise your own arm gently and invite the person to copy; never move the person\'s arms yourself.',
     },
     seated: true, needsHands: false, needsVision: false, needsHearing: false,
     setting: 'indoor',
@@ -952,7 +952,7 @@ export const ACTIVITIES = [
     cost: 0,
     goodFor: ['restless'],
     keywords: ['car', 'truck', 'driving', 'mechanic', 'wash', 'garage', 'cars'],
-    safety: 'Stay close outdoors, and keep the ground dry to avoid slips.',
+    safety: 'Turn the engine off and keep the keys with you, use the hose on low and stay close, and wear non-slip shoes on the wet ground.',
     source: 'alz_assoc',
   },
   {
@@ -1111,7 +1111,7 @@ export const ACTIVITIES = [
       middle: 'Choose a familiar quilt and talk about where it came from.',
       late: 'Place it gently and sit close, with no need for conversation.',
     },
-    seated: true, needsHands: true, needsVision: false, needsHearing: false,
+    seated: true, needsHands: false, needsVision: false, needsHearing: false,
     setting: 'indoor',
     minutes: [5, 30],
     materials: ['soft blanket'],
@@ -1146,7 +1146,7 @@ export const ACTIVITIES = [
     cost: 1,
     goodFor: ['calm', 'short'],
     keywords: ['scent', 'smell', 'soap', 'lotion', 'perfume', 'relaxing', 'flowers'],
-    safety: 'Never use flames or heat, and stop if the person seems bothered.',
+    safety: 'Never use flames or heat, and stop if the person seems bothered. Sniff only; do not put it on the skin, and put it out of reach afterward.',
     source: 'afa_stages',
   },
   {
@@ -1192,7 +1192,7 @@ export const ACTIVITIES = [
     occupations: ['teaching'],
     stages: ['early', 'middle'],
     adapt: {
-      early: 'Try Hangman or Sudoku on paper for a longer game.',
+      early: 'Try harder letters or longer turns.',
       middle: 'Stay with one easy group, such as fruit, and give plenty of time.',
     },
     seated: true, needsHands: false, needsVision: false, needsHearing: true,
