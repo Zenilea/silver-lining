@@ -15,7 +15,7 @@ const limitIds = LIMITS.map((l) => l.id);
 const GOOD_FOR = ['restless', 'calm', 'short'];
 
 const subsets = (arr) => arr.reduce((acc, x) => acc.concat(acc.map((s) => [...s, x])), [[]]);
-const texts = (a) => [a.title, a.summary, ...a.steps, ...Object.values(a.adapt), a.safety ?? '', ...a.materials];
+const texts = (a) => [a.title, a.summary, ...a.steps, ...Object.values(a.adapt), ...(a.variations ?? []), a.safety ?? '', ...a.materials];
 
 test('ids are unique and kebab-case', () => {
   const ids = ACTIVITIES.map((a) => a.id);
@@ -63,6 +63,19 @@ test('source is a key of SOURCES and sources are complete', () => {
     assert.equal(s.id, k);
     assert.ok(s.short && s.apa);
     assert.ok(s.url === null || /^https:\/\//.test(s.url));
+  }
+});
+
+test('every activity has two distinct variations of reasonable length', () => {
+  for (const a of ACTIVITIES) {
+    assert.ok(Array.isArray(a.variations) && a.variations.length === 2, `${a.id} variations`);
+    for (const v of a.variations) {
+      assert.ok(typeof v === 'string' && v.trim().length > 0 && v.length <= 140, `${a.id}: ${v}`);
+      assert.ok(v.split(/s+/).length <= 18, `${a.id} too many words: ${v}`);
+      assert.doesNotMatch(v, /^try/i, `${a.id}: starts with try`);
+    }
+    assert.notEqual(a.variations[0], a.variations[1], `${a.id} distinct`);
+    for (const v of a.variations) assert.ok(!a.steps.includes(v) && !Object.values(a.adapt).includes(v), `${a.id} repeats text`);
   }
 });
 

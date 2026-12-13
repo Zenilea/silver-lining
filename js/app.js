@@ -2,7 +2,7 @@ import { SAMPLE_PROFILE } from './taxonomy.js';
 import { ACTIVITIES } from './activities.js';
 import { SOURCES } from './sources.js';
 import { parseNeeds, textMatches } from './engine.js';
-import { QUESTIONS, QUICK_REQUESTS, nextQuestion, applyAnswer, introTemplate, careReply, answerLabel, sampleWalkthrough, nextBatch, smallTalkReply, isIdeasRequest } from './chat.js';
+import { QUESTIONS, QUICK_REQUESTS, nextQuestion, applyAnswer, introTemplate, careReply, answerLabel, sampleWalkthrough, nextBatch, smallTalkReply, isIdeasRequest, recipeSeed } from './chat.js';
 import { loadState, saveState, clearState } from './storage.js';
 import * as smart from './smart.js';
 
@@ -77,6 +77,7 @@ const iconPaths = {
   chat: 'M20 4H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h3v4l5-4h8a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2Z',
   person: 'M8 7a4 4 0 1 0 8 0 4 4 0 0 0-8 0M3 22v-3a9 9 0 0 1 18 0v3',
   edit: 'm15 3 6 6M4 14 17 1l6 6L10 20l-8 2 2-8Z',
+  recipe: 'm3 16 10-10 4 4L7 20l-5 1 1-5Zm8-8 4 4M19 2q0 3 3 3-3 0-3 3 0-3-3-3 3 0 3-3Z',
   info: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 8v6m0-10h.01',
   back: 'm15 4-8 8 8 8', send: 'M12 20V4m-6 6 6-6 6 6', plus: 'M12 5v14M5 12h14',
 };
@@ -155,7 +156,11 @@ function renderChat() {
   }
   response.append(optionBox);
   if (!question && !turn.picks?.length && !turn.user && !turn.thinking) {
-    response.append(el('p', 'Tap one to get ideas.', 'empty-chat-hint'));
+    response.append(el('p', 'Tap one for a new idea.', 'empty-chat-hint'));
+  }
+  if (!question && turn.recipe) {
+    response.append(recipeCard(turn.recipe));
+    if (turn.picks.length) response.append(el('h2', 'Or start from one of these.', 'metadata recipe-ideas-title'));
   }
   if (!question) for (const pick of turn.picks ?? []) response.append(ideaRow(pick));
   log.append(response);
@@ -182,9 +187,9 @@ function renderOptions() {
   optionBox.tabIndex = question ? -1 : 0;
   optionBox.setAttribute('aria-label', question ? 'Answer options' : 'Quick options. Scroll sideways for more.');
   if (!question) {
-    const shortLabels = ['Today', '10 min', 'Restless', 'Outdoors', 'Calming'];
-    const icons = ['sparkle', 'clock', 'pulse', 'sun', 'leaf'];
-    for (const [index, request] of QUICK_REQUESTS.slice(0, 5).entries()) {
+    const shortLabels = ['Today', '10 min', 'Restless', 'Outdoors', 'Calming', 'Make your own'];
+    const icons = ['sparkle', 'clock', 'pulse', 'sun', 'leaf', 'recipe'];
+    for (const [index, request] of QUICK_REQUESTS.slice(0, -1).entries()) {
       const chip = button('', () => requestIdeas(request), 'quick-choice');
       const circle = el('span', undefined, 'quick-circle');
       circle.append(icon(icons[index]));
@@ -235,7 +240,8 @@ async function requestIdeas(request, typedText) {
   if (typed) lastQuick = null;
   else if (request.id !== 'different') lastQuick = request.id;
   const previous = request.id === 'different' ? lastRequest : null;
-  const text = typed ? typedText : previous?.text ?? '';
+  const recipe = request.id === 'make' ? recipeSeed(profile) : null;
+  const text = typedText ?? (recipe ? profile.favorite ?? '' : previous?.text ?? '');
   turn = { user: typed ? text : undefined, assistant: '', picks: [] };
   if (typed) {
     state.requests.push({ text, date: new Date().toISOString() });
@@ -286,9 +292,23 @@ async function requestIdeas(request, typedText) {
   lastRequest = { needs: [...needs], text };
   state.shown = batch.shown;
   persist();
-  turn = { user: typed ? text : undefined, assistant: reply ?? introTemplate(profile, result.picks, [], introNeeds, mention),
+  const assistant = recipe ? 'Make a new activity for ' + profile.name + '.'
+    : reply ?? introTemplate(profile, result.picks, [], introNeeds, mention);
+  turn = { user: typed ? text : undefined, assistant, recipe,
     smart: Boolean(reply), picks: result.picks, needs: introNeeds, mention };
   renderChat();
+}
+
+function recipeCard(seed) {
+  const card = el('section', undefined, 'recipe-card');
+  const steps = el('ol');
+  const familiar = seed.quoted ? '"' + seed.text + '"' : seed.text;
+  for (const step of ['Start from something familiar: ' + familiar + '.',
+    'Pick one small part of it, with one or two steps.',
+    'Set it up, start it together, and give one direction at a time.',
+    'Watch for enjoyment. If it frustrates, stop and try again later.']) steps.append(el('li', step));
+  card.append(el('h2', 'A simple recipe'), steps, el('p', "From Alzheimer's Association and NIA guidance.", 'metadata'));
+  return card;
 }
 
 function ideaRow(pick) {
@@ -378,6 +398,17 @@ function renderSheet() {
   const steps = el('ol', undefined, 'detail-steps');
   for (const step of activity.steps) steps.append(el('li', step));
   page.append(steps);
+  if (Array.isArray(activity.variations) && activity.variations.length) {
+    const section = el('section', undefined, 'variations');
+    const list = el('ul', undefined, 'variation-list');
+    for (const variation of activity.variations) {
+      const item = el('li');
+      item.append(icon('sparkle'), el('span', variation));
+      list.append(item);
+    }
+    section.append(el('h3', 'Change it up'), list);
+    page.append(section);
+  }
   const stage = state.profile.stage === 'unsure' ? 'middle' : state.profile.stage;
   const adaptation = el('div', undefined, 'adaptation');
   adaptation.append(el('h3', 'At this stage'), el('p', activity.adapt[stage] ?? 'No adaptation for this stage.'));
@@ -406,7 +437,8 @@ function renderSheet() {
       turn.picks = turn.picks.filter((pick) => pick.activity.id !== activity.id);
       turn.smart = false;
       turn.thinking = false;
-      turn.assistant = turn.picks.length ? introTemplate(state.profile, turn.picks, [], turn.needs ?? [], turn.mention ?? '') : '';
+      if (!turn.picks.length) turn.recipe = null;
+      if (!turn.recipe) turn.assistant = turn.picks.length ? introTemplate(state.profile, turn.picks, [], turn.needs ?? [], turn.mention ?? '') : '';
       if (!turn.picks.length) turn.user = undefined;
     }
     persist();
@@ -533,7 +565,7 @@ function renderWelcome() {
     orbit.append(arc);
   }
   orbit.append(button('START', () => go('chat'), 'start-button primary'));
-  screen.append(title, orbit, el('p', 'Ideas for good moments together.', 'tagline'), button('Try a sample', trySample, 'sample-button'),
+  screen.append(title, orbit, el('p', "New activity ideas for when you've run out.", 'tagline'), button('Try a sample', trySample, 'sample-button'),
     el('p', 'Stays on this device.', 'privacy-line'), el('p', 'Ideas only, not medical advice.', 'disclaimer'));
 }
 function screenTitle(screen, text) {
@@ -615,7 +647,8 @@ function renderSmartRow() {
     return;
   }
   if (!smartSupport) { row.append(el('p', 'Not available in this browser.', 'smart-muted')); return; }
-  row.append(el('h2', 'Smart mode'), el('p', 'Chat in your own words. Runs on this device after a one-time 710 MB download.'));
+  row.append(el('h2', 'Smart mode'), el('p', 'Chat in your own words. Runs on this device after a one-time 710 MB download.'),
+    el('p', 'Model: Llama 3.2 1B. Stored in this browser.', 'metadata'));
   if (smartNotice) {
     const status = el('p', smartNotice, 'smart-status');
     status.setAttribute('role', 'status');
@@ -742,7 +775,7 @@ function renderAbout() {
   screenTitle(screen, 'About');
   const copy = el('div', undefined, 'copy-card');
   screen.append(copy);
-  for (const text of ['Silver Lining suggests activities that fit the person you care for.',
+  for (const text of ['Silver Lining helps caregivers who have run out of activity ideas find new ones that fit the person they care for.',
     'Everything you enter stays on this device. Smart mode downloads its model once from Hugging Face, jsDelivr and GitHub.',
     'Ideas only, not medical advice. AFA Helpline: 866-232-8484.', 'A student prototype for an AP Psychology project.']) copy.append(el('p', text));
   const sources = el('details');
@@ -756,6 +789,7 @@ function renderAbout() {
   for (const source of Object.values(SOURCES)) list.append(reference(source.apa, titles[source.id]));
   list.append(reference("Daly, L. (2026, November 19). Alzheimer's Disease Project Kick-Off. Alzheimer's Foundation of America.", "Alzheimer's Disease Project Kick-Off"),
     reference("Gloeckner, S. (2026, December 1). Alzheimer's and Dementia Care. Peachtree Christian Health.", "Alzheimer's and Dementia Care"));
+  list.append(el('li', 'Smart mode: Llama 3.2 1B Instruct (Meta), run in the browser with WebLLM (MLC).'));
   sources.append(list);
   screen.append(sources);
 }

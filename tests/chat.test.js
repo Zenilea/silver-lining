@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { QUESTIONS, nextQuestion, applyAnswer, QUICK_REQUESTS, introTemplate, isCareQuestion, careReply, sampleWalkthrough, nextBatch, smallTalkReply, isIdeasRequest } from '../js/chat.js';
+import { QUESTIONS, nextQuestion, applyAnswer, QUICK_REQUESTS, introTemplate, isCareQuestion, careReply, sampleWalkthrough, nextBatch, smallTalkReply, isIdeasRequest, recipeSeed } from '../js/chat.js';
 import { SAMPLE_PROFILE } from '../js/taxonomy.js';
 import { ACTIVITIES } from '../js/activities.js';
 import { suggest, parseNeeds, textMatches } from '../js/engine.js';
@@ -51,9 +51,9 @@ test('quick requests have the required order and needs', () => {
   assert.deepEqual(QUICK_REQUESTS.map(({ label, needs }) => [label, needs]), [
     ['Ideas for today', []], ['10 minutes', ['short']],
     ['Restless', ['restless']], ['Outdoors', ['outdoor']],
-    ['Calming', ['calm']], ['More ideas', []],
+    ['Calming', ['calm']], ['Make your own', []], ['More ideas', []],
   ]);
-  assert.equal(new Set(QUICK_REQUESTS.map(({ id }) => id)).size, 6);
+  assert.equal(new Set(QUICK_REQUESTS.map(({ id }) => id)).size, 7);
 });
 
 test('short intros keep the name and claim rules without preference explanations', () => {
@@ -265,3 +265,30 @@ test('specific activity mentions and needs remain available in requests for idea
   assert.equal(isIdeasRequest('ideas for baking pies'), true);
   assert.equal(textMatches('ideas for baking pies', ACTIVITIES), true);
 });
+
+
+const healthReply = "Feeling unwell comes first. Check for pain, thirst or tiredness, and call the doctor if it doesn't pass. For quiet comfort, tap Calming.";
+for (const text of ['headache', 'he has a headache', 'she is in pain', 'mom has a fever', "he won't eat", "he won\u2019t drink"]) {
+  test('fixed health reply: ' + text, () => assert.equal(careReply(text.toUpperCase()), healthReply));
+}
+test('health responses follow danger and crisis but precede medicine questions', () => {
+  assert.equal(careReply('chest pain'), dangerReply);
+  assert.equal(careReply('I want to give up because of this headache'), crisisReply);
+  assert.equal(careReply('what medicine helps a headache'), healthReply);
+  assert.equal(careReply('what medicine helps'), medicalReply);
+});
+test('health complaints match complete words and phrases', () => {
+  assert.equal(careReply("it's cold outside"), null);
+  assert.equal(careReply('painting'), null);
+  assert.equal(careReply('he is sick of puzzles'), healthReply);
+});
+
+for (const [label, profile, expected] of [
+  ['favorite', SAMPLE_PROFILE, { text: 'Tending the vegetable garden', quoted: true }],
+  ['occupation', { ...SAMPLE_PROFILE, favorite: '' }, { text: SAMPLE_PROFILE.occupation.text, quoted: true }],
+  ['interest', { ...SAMPLE_PROFILE, favorite: '  ', occupation: { group: 'other', text: 'Unknown job' } },
+    { text: 'gardening and nature', quoted: false }],
+  ['fallback', { interests: [] }, { text: 'a favorite pastime', quoted: false }],
+]) {
+  test('recipe seed uses the ' + label, () => assert.deepEqual(recipeSeed(profile), expected));
+}

@@ -1,6 +1,6 @@
 # Silver Lining
 
-**Ideas for good moments together.** A student prototype for an AP Psychology Alzheimer's Innovation Project, made for caregivers of people with Alzheimer's.
+Silver Lining helps caregivers who have run out of activity ideas find new ones that fit the person they care for. It is a student prototype for an AP Psychology Alzheimer's Innovation Project.
 
 Live app: https://zenilea.github.io/silver-lining/
 
@@ -21,6 +21,14 @@ On Windows, use `py -3 -m http.server 8765`. Open http://localhost:8765/. Altern
 The app uses plain HTML, CSS, and JavaScript ES modules. No build step, framework, runtime dependencies, external assets, or language model is required.
 
 Turn on Smart mode in Profile for a one-time, optional download of Llama-3.2-1B (about 710 MB), which understands and replies to typed messages on this device while activity steps and safety notes stay unchanged.
+
+## Smart mode model
+
+Smart mode uses Llama 3.2 1B Instruct in MLC's 4-bit build, `Llama-3.2-1B-Instruct-q4f16_1-MLC` or `Llama-3.2-1B-Instruct-q4f32_1-MLC` on devices without 16-bit float shaders. WebLLM 0.2.89 runs it over WebGPU. The weights come from Hugging Face, the compiled model library from GitHub, and the WebLLM library from jsDelivr.
+
+The files are kept in this site's browser Cache Storage in `webllm/model`, `webllm/wasm`, and `webllm/config`. Use **Remove download**, **Delete all my data**, or clear the site's browser data to remove them. Nothing typed is sent anywhere.
+
+Built with Llama.
 
 ## Tests
 

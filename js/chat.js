@@ -61,8 +61,18 @@ export const QUICK_REQUESTS = [
   { id: 'restless', label: 'Restless', needs: ['restless'] },
   { id: 'outdoor', label: 'Outdoors', needs: ['outdoor'] },
   { id: 'calm', label: 'Calming', needs: ['calm'] },
+  { id: 'make', label: 'Make your own', needs: [] },
   { id: 'different', label: 'More ideas', needs: [] },
 ];
+
+export function recipeSeed(profile) {
+  if (profile.favorite?.trim()) return { text: profile.favorite, quoted: true };
+  if (profile.occupation?.group !== 'other' && profile.occupation?.text?.trim()) {
+    return { text: profile.occupation.text, quoted: true };
+  }
+  const interest = CATEGORIES.find(({ id }) => id === profile.interests?.[0]);
+  return { text: interest?.label.toLowerCase() ?? 'a favorite pastime', quoted: false };
+}
 
 export function introTemplate(profile, picks, relaxed = [], needs = [], mention = '') {
   const qualities = [needs.includes('short') ? 'quick' : '',
@@ -85,6 +95,9 @@ export function careReply(text) {
   }
   if (/\b(give up|giving up|can't do this|cannot do this|can't go on|cannot go on|can't take it|cannot take it|end it all|end my life|kill|suicid\w*|hurt myself|harm myself|want to die|no reason to live|hopeless)\b/i.test(normalized)) {
     return 'You are not alone. If you are in crisis, call or text 988. For caregiver support, call the AFA Helpline: 866-232-8484.';
+  }
+  if (/\b(headache\w*|migraine\w*|pain|pains|painful|in pain|hurts|hurting|ache|aches|aching|sore|sick|ill|unwell|not feeling well|feels bad|fever\w*|temperature|nausea\w*|nauseous|vomit\w*|throwing up|threw up|dizzy|dizziness|cough\w*|a cold|has a cold|caught a cold|flu|infection\w*|uti|rash|swollen|swelling|constipat\w*|diarrhea|toothache|stomachache|stomach ache|earache|won't eat|not eating|won't drink|not drinking|dehydrat\w*)\b/i.test(normalized)) {
+    return "Feeling unwell comes first. Check for pain, thirst or tiredness, and call the doctor if it doesn't pass. For quiet comfort, tap Calming.";
   }
   return isCareQuestion(normalized) ? 'I can only help with activity ideas. For care questions, call the AFA Helpline: 866-232-8484.' : null;
 }
