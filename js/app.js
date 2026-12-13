@@ -2,7 +2,7 @@ import { SAMPLE_PROFILE } from './taxonomy.js';
 import { ACTIVITIES } from './activities.js';
 import { SOURCES } from './sources.js';
 import { parseNeeds, textMatches } from './engine.js';
-import { QUESTIONS, QUICK_REQUESTS, nextQuestion, applyAnswer, introTemplate, careReply, answerLabel, sampleWalkthrough, nextBatch } from './chat.js';
+import { QUESTIONS, QUICK_REQUESTS, nextQuestion, applyAnswer, introTemplate, careReply, answerLabel, sampleWalkthrough, nextBatch, smallTalkReply, isIdeasRequest } from './chat.js';
 import { loadState, saveState, clearState } from './storage.js';
 import * as smart from './smart.js';
 
@@ -242,16 +242,20 @@ async function requestIdeas(request, typedText) {
     persist();
     const care = careReply(text);
     if (care) { turn.assistant = care; renderChat(); return; }
+    const smallTalk = smallTalkReply(text);
+    if (smallTalk) { turn.assistant = smallTalk; renderChat(); return; }
   }
   let needs = typed ? parseNeeds(text) : [...(previous?.needs ?? request.needs)];
   const mentioned = textMatches(text, ACTIVITIES);
+  const asksForIdeas = typed && !needs.length && isIdeasRequest(text);
+  const plainIdeas = asksForIdeas && !mentioned;
   if (typed) {
-    if (!needs.length && !mentioned && !(smartReady && state.smart.on)) {
+    if (!needs.length && !mentioned && !plainIdeas && !(smartReady && state.smart.on)) {
       turn.assistant = "I didn't catch that. Tap an option, or turn on Smart mode in Profile to chat in your own words.";
       renderChat();
       return;
     }
-    if (smartReady && state.smart.on) {
+    if (smartReady && state.smart.on && !plainIdeas) {
       turn.thinking = true;
       renderChat();
       if (!needs.length && !mentioned) {
@@ -261,9 +265,12 @@ async function requestIdeas(request, typedText) {
       }
     }
   }
-  const modelReply = typed && smartReady && state.smart.on;
   let batch = nextBatch(profile, { text, needs }, state.feedback, state.shown, ACTIVITIES);
   let result = batch.result;
+  // A generic request can mention a library word that fits none of the chosen ideas.
+  const genericTemplate = plainIdeas || (asksForIdeas && !result.picks.some(({ reasons }) =>
+    reasons[0].startsWith('Picked for ' + profile.name + ' because you mentioned ')));
+  const modelReply = typed && smartReady && state.smart.on && !genericTemplate;
   let reply = null;
   if (modelReply && result.picks.length) reply = await smart.reply(profile, result.picks, text).catch(() => null);
   if (sequence !== requestSequence) return;

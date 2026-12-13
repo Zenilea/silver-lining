@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { QUESTIONS, nextQuestion, applyAnswer, QUICK_REQUESTS, introTemplate, isCareQuestion, careReply, sampleWalkthrough, nextBatch } from '../js/chat.js';
+import { QUESTIONS, nextQuestion, applyAnswer, QUICK_REQUESTS, introTemplate, isCareQuestion, careReply, sampleWalkthrough, nextBatch, smallTalkReply, isIdeasRequest } from '../js/chat.js';
 import { SAMPLE_PROFILE } from '../js/taxonomy.js';
 import { ACTIVITIES } from '../js/activities.js';
-import { suggest } from '../js/engine.js';
+import { suggest, parseNeeds, textMatches } from '../js/engine.js';
 
 test('answering the questions in order builds the sample profile', () => {
   let profile = null;
@@ -209,4 +209,59 @@ test('a baseline relaxation remains allowed when the library cannot fit the sett
   const expected = suggest(SAMPLE_PROFILE, { ...request, exclude: [] }, emptyFeedback, indoor);
   assert.ok(expected.relaxed.includes('needs'));
   assert.deepEqual(nextBatch(SAMPLE_PROFILE, request, emptyFeedback, [], indoor).result, expected);
+});
+
+
+for (const phrase of ['hi', 'hello', 'hey', 'hi there', 'hello there', 'good morning', 'good afternoon', 'good evening']) {
+  test('fixed whole-message greeting: ' + phrase, () => {
+    assert.equal(smallTalkReply('  ' + phrase.toUpperCase() + '!  '), 'Hello. Tap an option, or tell me how the day is going.');
+  });
+}
+for (const phrase of ['thanks', 'thank you', 'thanks so much', 'thank you so much', 'thx', 'ty', 'great thanks', 'ok thanks', 'okay thanks']) {
+  test('fixed whole-message thanks: ' + phrase, () => assert.equal(smallTalkReply(phrase + '.'), "You're welcome."));
+}
+for (const phrase of ['bye', 'goodbye', 'good night', 'see you']) {
+  test('fixed whole-message goodbye: ' + phrase, () => assert.equal(smallTalkReply(phrase + '!'), 'Take care.'));
+}
+test('small talk normalizes punctuation and whitespace without matching part of a message', () => {
+  assert.equal(smallTalkReply('Hello, there!'), 'Hello. Tap an option, or tell me how the day is going.');
+  assert.equal(smallTalkReply('  thank\tyou...so   much!! '), "You're welcome.");
+  for (const text of ['hello, he keeps pacing', 'thanks for the baking ideas', 'good morning, he fell', '', null, 42]) {
+    assert.equal(smallTalkReply(text), null);
+  }
+});
+for (const text of ['any ideas?', 'he was a doctor, any ideas?', 'what should we do after dinner',
+  'idea', 'suggest something', 'suggestions please', 'recommendations', 'activity', 'activities', 'something to do',
+  'what can I do', 'what could we do', 'what to do', 'what now', 'anything']) {
+  test('recognizes an explicit request for ideas: ' + text, () => assert.equal(isIdeasRequest(text), true));
+}
+test('idea requests use whole words and phrases', () => {
+  for (const text of ['ideal', 'inactive', 'somewhere to go', 'what about us', 'hello', '', null, 42]) assert.equal(isIdeasRequest(text), false);
+});
+for (const text of ['any ideas?', 'he was a doctor, any ideas?', 'what should we do after dinner']) {
+  test('ordinary idea request produces a default three-idea intro: ' + text, () => {
+    assert.equal(careReply(text), null);
+    assert.equal(smallTalkReply(text), null);
+    assert.deepEqual(parseNeeds(text), []);
+    assert.equal(isIdeasRequest(text), true);
+    const { result } = nextBatch(SAMPLE_PROFILE, { text, needs: [] }, emptyFeedback, [], ACTIVITIES);
+    assert.equal(result.picks.length, 3);
+    assert.ok(result.picks.every(({ reasons }) => !reasons[0].startsWith('Picked for Walter because you mentioned ')));
+    assert.equal(introTemplate(SAMPLE_PROFILE, result.picks), '3 ideas for Walter.');
+  });
+}
+test('a greeting followed by pacing stays a restless activity request', () => {
+  const text = 'hello, he keeps pacing';
+  assert.equal(careReply(text), null);
+  assert.equal(smallTalkReply(text), null);
+  assert.deepEqual(parseNeeds(text), ['restless']);
+  const { result } = nextBatch(SAMPLE_PROFILE, { text, needs: parseNeeds(text) }, emptyFeedback, [], ACTIVITIES);
+  assert.ok(result.picks.every(({ activity }) => activity.goodFor.includes('restless')));
+  assert.equal(introTemplate(SAMPLE_PROFILE, result.picks, [], parseNeeds(text)), '3 ideas for when Walter is restless.');
+});
+test('specific activity mentions and needs remain available in requests for ideas', () => {
+  assert.equal(isIdeasRequest('any calming ideas?'), true);
+  assert.deepEqual(parseNeeds('any calming ideas?'), ['calm']);
+  assert.equal(isIdeasRequest('ideas for baking pies'), true);
+  assert.equal(textMatches('ideas for baking pies', ACTIVITIES), true);
 });

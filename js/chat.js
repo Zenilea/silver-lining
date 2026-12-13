@@ -89,6 +89,22 @@ export function careReply(text) {
   return isCareQuestion(normalized) ? 'I can only help with activity ideas. For care questions, call the AFA Helpline: 866-232-8484.' : null;
 }
 
+export function smallTalkReply(text) {
+  if (typeof text !== 'string') return null;
+  const message = text.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').trim().replace(/\s+/g, ' ');
+  if (['hi', 'hello', 'hey', 'hi there', 'hello there', 'good morning', 'good afternoon', 'good evening'].includes(message)) {
+    return 'Hello. Tap an option, or tell me how the day is going.';
+  }
+  if (['thanks', 'thank you', 'thanks so much', 'thank you so much', 'thx', 'ty', 'great thanks', 'ok thanks', 'okay thanks'].includes(message)) {
+    return "You're welcome.";
+  }
+  return ['bye', 'goodbye', 'good night', 'see you'].includes(message) ? 'Take care.' : null;
+}
+
+export function isIdeasRequest(text) {
+  return typeof text === 'string' && /\b(idea|ideas|suggest\w*|recommend\w*|activity|activities|something to do|what (should|can|could) (we|i) do|what to do|what now|anything)\b/i.test(text);
+}
+
 export function nextBatch(profile, request, feedback, shown, activities) {
   const baseline = suggest(profile, { ...request, exclude: [] }, feedback, activities);
   const excluded = suggest(profile, { ...request, exclude: shown }, feedback, activities);
