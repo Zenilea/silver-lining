@@ -54,9 +54,11 @@ function go(destination) {
 
 function newest() {
   requestAnimationFrame(() => {
-    // A set of cards is one reply; start at its intro rather than its last button.
-    const latest = log.lastElementChild;
-    if (latest) log.scrollTop = latest.offsetTop - 12;
+    const question = activeQuestion();
+    const pending = question && log.querySelector('.question-reply[data-question-id=' + question.id + ']');
+    // Each question with its options, or each set of cards, is one reply.
+    const latest = pending || log.lastElementChild;
+    if (latest) log.scrollTop = latest.offsetTop - 16;
   });
 }
 
@@ -83,9 +85,19 @@ function showQuestion() {
   const question = activeQuestion();
   if (question) {
     if (editing && question.kind === 'multi') selected = [...(state.profile[question.id] ?? [])];
-    addMessage(question.prompt(state.profile ?? {}));
+    const message = { kind: 'question', questionId: question.id, text: question.prompt(state.profile ?? {}) };
+    messages.push(message);
+    renderQuestion(message);
   }
   renderOptions();
+  newest();
+}
+
+function renderQuestion(message) {
+  const reply = el('div', undefined, 'question-reply');
+  reply.dataset.questionId = message.questionId;
+  reply.append(el('div', message.text, 'bubble assistant'));
+  log.append(reply);
 }
 
 function initializeChat() {
@@ -106,16 +118,29 @@ function initializeChat() {
 }
 
 function renderOptions() {
+  const focusedRequest = document.activeElement?.dataset.requestId;
+  const previousScroll = optionBox.scrollLeft;
+  optionBox.remove();
   optionBox.replaceChildren();
   const question = activeQuestion();
   optionBox.classList.toggle('quick-requests', !question);
+  optionBox.tabIndex = question ? -1 : 0;
+  optionBox.setAttribute('aria-label', question ? 'Answer options' : 'Quick requests. Scroll sideways for more ideas.');
   const progress = document.querySelector('#chat-progress');
-  progress.textContent = editing ? `Editing: ${labels[editing]}` : question
-    ? `Getting to know a person · ${QUESTIONS.indexOf(question) + 1} of ${QUESTIONS.length}`
-    : `Ideas chosen for ${state.profile.name}`;
-  input.placeholder = question?.id === 'occupation' ? 'Type a former job…' : question?.kind === 'text' ? 'Type an answer…' : question ? 'Tap an option above…' : 'What would feel good today?';
+  progress.textContent = editing ? 'Editing: ' + labels[editing] : question
+    ? 'Getting to know a person - ' + (QUESTIONS.indexOf(question) + 1) + ' of ' + QUESTIONS.length
+    : 'Ideas chosen for ' + state.profile.name;
+  input.placeholder = question?.id === 'occupation' ? 'Type a former job...' : question?.kind === 'text' ? 'Type an answer...' : question ? 'Tap an option in the chat...' : 'What would feel good today?';
   if (!question) {
-    for (const request of QUICK_REQUESTS) optionBox.append(button(request.label, () => requestIdeas(request)));
+    optionBox.hidden = false;
+    for (const request of QUICK_REQUESTS) {
+      const chip = button(request.label, () => requestIdeas(request));
+      chip.dataset.requestId = request.id;
+      optionBox.append(chip);
+    }
+    document.querySelector('.chat-dock').prepend(optionBox);
+    optionBox.scrollLeft = previousScroll;
+    if (focusedRequest) optionBox.querySelector('[data-request-id=' + focusedRequest + ']')?.focus({ preventScroll: true });
     return;
   }
   for (const option of question.options ?? []) {
@@ -123,12 +148,12 @@ function renderOptions() {
       if (question.kind !== 'multi') { answer(question, option.id); return; }
       selected = selected.includes(option.id) ? selected.filter((id) => id !== option.id) : [...selected, option.id];
       chip.setAttribute('aria-pressed', String(selected.includes(option.id)));
-      chip.textContent = `${selected.includes(option.id) ? '✓ ' : ''}${option.label}`;
+      chip.textContent = (selected.includes(option.id) ? '\u2713 ' : '') + option.label;
     }, option.description ? 'stage-chip' : '');
     if (option.description) chip.append(el('span', option.description, 'chip-description'));
     if (question.kind === 'multi') {
       chip.setAttribute('aria-pressed', String(selected.includes(option.id)));
-      if (selected.includes(option.id)) chip.textContent = `✓ ${option.label}`;
+      if (selected.includes(option.id)) chip.textContent = '\u2713 ' + option.label;
     }
     optionBox.append(chip);
   }
@@ -138,11 +163,16 @@ function renderOptions() {
   }
   if (question.optional) optionBox.append(button('Skip', () => answer(question, '')));
   if (editing) optionBox.append(button('Cancel edit', () => { editing = null; chatReady = false; go('profile'); }, 'text-button'));
+  optionBox.hidden = !optionBox.childNodes.length;
+  const reply = log.querySelector('.question-reply[data-question-id=' + question.id + ']');
+  if (reply) reply.append(optionBox);
 }
 
 function answer(question, value) {
   try { state.profile = applyAnswer(state.profile, question.id, value); }
   catch { addMessage('Please add an answer, or tap one of the options.'); return; }
+  optionBox.hidden = true;
+  document.querySelector('.chat-dock').prepend(optionBox);
   addMessage(answerLabel(question, state.profile[question.id]), 'user');
   input.value = '';
   persist();
@@ -194,6 +224,7 @@ function redrawMessages() {
   log.replaceChildren();
   for (const message of messages) {
     if (message.kind === 'text') log.append(el('div', message.text, `bubble ${message.role}`));
+    else if (message.kind === 'question') renderQuestion(message);
     else renderSuggestion(message);
   }
 }
@@ -208,25 +239,28 @@ function activityCard({ activity, reasons }) {
   const list = el('ul');
   for (const reason of reasons) list.append(el('li', reason));
   why.append(list);
-  card.append(why, el('p', `${activity.minutes[0]}–${activity.minutes[1]} minutes · ${['Things at home', 'Small budget', 'Larger budget'][activity.cost]}`, 'metadata'),
+  card.append(why, el('p', `${activity.minutes[0]}–${activity.minutes[1]} minutes \u00b7 ${['Things at home', 'Small budget', 'Larger budget'][activity.cost]}`, 'metadata'),
     el('p', `Materials: ${activity.materials.join(', ')}`, 'metadata'));
   const details = el('details');
-  details.append(el('summary', 'Steps, adaptation & safety'));
+  details.append(el('summary', 'Show steps and safety'));
+  if (activity.safety) card.append(el('p', 'Safety note inside', 'safety-tag'));
   const steps = el('ol');
   for (const step of activity.steps) steps.append(el('li', step));
   const stage = state.profile.stage === 'unsure' ? 'middle' : state.profile.stage;
-  details.append(steps, el('h3', 'At this stage'));
-  details.append(el('p', activity.adapt[stage] ?? 'This activity was saved for a different stage. Ask for new ideas in Chat to match the current profile.'));
+  details.append(steps);
+  const adaptation = el('div', undefined, 'adaptation');
+  adaptation.append(el('h3', 'At this stage'), el('p', activity.adapt[stage] ?? 'This activity was saved for a different stage. Ask for new ideas in Chat to match the current profile.'));
+  details.append(adaptation);
   if (activity.safety) {
     const safety = el('div', undefined, 'safety');
-    safety.append(el('h3', 'Safety note'), el('p', activity.safety));
+    safety.append(el('h3', 'Safety'), el('p', activity.safety));
     details.append(safety);
   }
   const source = SOURCES[activity.source];
   card.append(details, el('p', `Source: ${source.short}`, 'source'));
   const actions = el('div', undefined, 'card-actions');
   const liked = state.feedback.liked.includes(activity.id);
-  const like = button(liked ? '✓ Liked it' : 'Liked it', () => {
+  const like = button(liked ? '\u2713 Liked it' : 'Liked it', () => {
     if (!state.feedback.liked.includes(activity.id)) state.feedback.liked.push(activity.id);
     persist();
     syncCardButtons(activity.id);
@@ -234,7 +268,7 @@ function activityCard({ activity, reasons }) {
   like.dataset.action = 'like';
   like.setAttribute('aria-pressed', String(liked));
   const saved = state.feedback.saved.includes(activity.id);
-  const save = button(saved ? '✓ Saved' : 'Save', () => {
+  const save = button(saved ? '\u2713 Saved' : 'Save', () => {
     state.feedback.saved = state.feedback.saved.includes(activity.id)
       ? state.feedback.saved.filter((id) => id !== activity.id) : [...state.feedback.saved, activity.id];
     persist();
@@ -265,7 +299,7 @@ function activityCard({ activity, reasons }) {
 function syncCardButtons(id) {
   for (const card of document.querySelectorAll('[data-activity-id]')) {
     if (card.dataset.activityId !== id) continue;
-    for (const [action, list, yes, no] of [['like', 'liked', '✓ Liked it', 'Liked it'], ['save', 'saved', '✓ Saved', 'Save']]) {
+    for (const [action, list, yes, no] of [['like', 'liked', '\u2713 Liked it', 'Liked it'], ['save', 'saved', '\u2713 Saved', 'Save']]) {
       const control = card.querySelector(`[data-action="${action}"]`);
       const on = state.feedback[list].includes(id);
       control.textContent = on ? yes : no;
@@ -296,15 +330,16 @@ function renderWelcome() {
   screen.replaceChildren();
   const cloud = el('span', undefined, 'logo-cloud hero-cloud');
   cloud.setAttribute('aria-hidden', 'true');
-  const title = el('h1', 'Good moments\nstart with knowing\na person.');
+  const panel = el('div', undefined, 'welcome-panel');
+  const title = el('h1', 'Silver Lining');
   title.id = 'welcome-title';
-  title.style.whiteSpace = 'pre-line';
-  screen.append(cloud, el('p', 'A familiar place to start', 'eyebrow'), title,
-    el('p', 'Personalized activity ideas for caregivers, inspired by a life and everyday needs.', 'lead'));
+  panel.append(title, el('p', 'Ideas for good moments together.', 'tagline'),
+    el('p', 'Tell us a little about the person you care for and get activity ideas that fit.', 'lead'));
   const actions = el('div', undefined, 'actions');
   actions.append(button(state.profile ? 'Continue in Chat' : 'Get started', () => go('chat'), 'primary'),
     button('Try with a sample person', trySample));
-  screen.append(actions, el('p', 'Everything you enter stays on this device.', 'privacy-line'), el('p', disclaimer, 'disclaimer'));
+  panel.append(actions, el('p', 'Everything you enter stays on this device.', 'privacy-line'));
+  screen.append(cloud, panel, el('p', disclaimer, 'disclaimer'));
 }
 
 function heading(screen, id, title, subtitle) {
@@ -479,6 +514,23 @@ function renderRoute() {
   const heading = document.querySelector(`#${route} h1`);
   if (heading) { heading.tabIndex = -1; heading.focus({ preventScroll: true }); }
 }
+
+optionBox.addEventListener('wheel', (event) => {
+  if (!optionBox.classList.contains('quick-requests') || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+  const before = optionBox.scrollLeft;
+  optionBox.scrollLeft += event.deltaY * (event.deltaMode === 1 ? 20 : event.deltaMode === 2 ? optionBox.clientWidth : 1);
+  if (optionBox.scrollLeft !== before) event.preventDefault();
+}, { passive: false });
+optionBox.addEventListener('keydown', (event) => {
+  if (!optionBox.classList.contains('quick-requests') || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+  const buttons = [...optionBox.querySelectorAll('button')];
+  const current = buttons.indexOf(document.activeElement);
+  const index = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+    : Math.max(0, Math.min(buttons.length - 1, current + (event.key === 'ArrowRight' ? 1 : -1)));
+  event.preventDefault();
+  buttons[index].focus({ preventScroll: true });
+  buttons[index].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+});
 
 document.querySelector('#chat-form').addEventListener('submit', (event) => {
   event.preventDefault();
