@@ -96,7 +96,15 @@ function rank(activity, profile, needs, likedCategories, words) {
   if (textWords.length) reasons.unshift('Picked for ' + profile.name + ' because you mentioned "' + textWords[0] + '".');
   const score = [matchingNeeds.length + matchingSettings.length, textWords.length,
     Number(occupation), favorite, interests.length, liked, Number(evening)];
-  return { activity, reasons, score };
+  const tags = [
+    score[0] > 0 && 'need',
+    textWords.length > 0 && 'mention',
+    occupation && 'occupation',
+    favorite > 0 && 'favorite',
+    interests.length > 0 && 'interest',
+    liked > 0 && 'liked',
+  ].filter(Boolean);
+  return { activity, reasons, tags, score };
 }
 
 export function suggest(profile, request, feedback, activities, count = 3) {
@@ -148,12 +156,17 @@ export function suggest(profile, request, feedback, activities, count = 3) {
   });
 
   const picks = [];
+  const primaryCategories = new Set();
   const categoryCounts = new Map();
   while (picks.length < count && ranked.length) {
-    const diverse = ranked.findIndex(({ activity }) => activity.categories.every((category) =>
-      (categoryCounts.get(category) || 0) < 2));
-    const [{ activity, reasons }] = ranked.splice(diverse === -1 ? 0 : diverse, 1);
-    picks.push({ activity, reasons });
+    let index = ranked.findIndex(({ activity }) => !primaryCategories.has(activity.categories[0]));
+    if (index === -1) {
+      index = ranked.findIndex(({ activity }) => activity.categories.every((category) =>
+        (categoryCounts.get(category) || 0) < 2));
+    }
+    const [{ activity, reasons, tags }] = ranked.splice(index === -1 ? 0 : index, 1);
+    picks.push({ activity, reasons, tags });
+    primaryCategories.add(activity.categories[0]);
     for (const category of activity.categories) {
       categoryCounts.set(category, (categoryCounts.get(category) || 0) + 1);
     }

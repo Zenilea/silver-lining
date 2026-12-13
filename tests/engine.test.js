@@ -80,11 +80,11 @@ test('disliked and excluded never return', () => {
   assert.ok(ids(result).every((id) => ![...disliked, ...exclude].includes(id)));
 });
 
-test('picks span more than one category', () => {
+test('picks choose a new primary category before repeating one', () => {
   const activities = ['a', 'b', 'c'].map((id) => options({ id, categories: ['repair'], occupations: ['building_repair'] }));
   activities.push(options({ id: 'd', categories: ['sensory'] }));
   const result = suggest(SAMPLE_PROFILE, request, empty, activities);
-  assert.deepEqual(ids(result), ['a', 'b', 'd']);
+  assert.deepEqual(ids(result), ['a', 'd', 'b']);
 });
 
 test('relaxes soft filters in order and reports them', () => {

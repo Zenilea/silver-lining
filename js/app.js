@@ -2,7 +2,7 @@ import { SAMPLE_PROFILE } from './taxonomy.js';
 import { ACTIVITIES } from './activities.js';
 import { SOURCES } from './sources.js';
 import { parseNeeds, textMatches } from './engine.js';
-import { QUESTIONS, QUICK_REQUESTS, nextQuestion, applyAnswer, introTemplate, careReply, answerLabel, sampleWalkthrough, nextBatch, smallTalkReply, isIdeasRequest, recipeSeed } from './chat.js';
+import { QUESTIONS, QUICK_REQUESTS, nextQuestion, applyAnswer, introTemplate, careReply, answerLabel, sampleWalkthrough, nextBatch, satisfiedNeeds, smallTalkReply, isIdeasRequest, recipeSeed } from './chat.js';
 import { loadState, saveState, clearState } from './storage.js';
 import * as smart from './smart.js';
 
@@ -79,7 +79,8 @@ const iconPaths = {
   edit: 'm15 3 6 6M4 14 17 1l6 6L10 20l-8 2 2-8Z',
   recipe: 'm3 16 10-10 4 4L7 20l-5 1 1-5Zm8-8 4 4M19 2q0 3 3 3-3 0-3 3 0-3-3-3 3 0 3-3Z',
   info: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 8v6m0-10h.01',
-  back: 'm15 4-8 8 8 8', send: 'M12 20V4m-6 6 6-6 6 6', plus: 'M12 5v14M5 12h14',
+  back: 'm15 4-8 8 8 8', send: 'M12 20V4m-6 6 6-6 6 6',
+  shuffle: 'M3 6h3c5 0 7 12 12 12h3m-4-4 4 4-4 4M3 18h3c5 0 7-12 12-12h3m-4-4 4 4-4 4',
 };
 function icon(name) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -102,7 +103,7 @@ for (const [index, name] of ['chat', 'heart', 'person', 'edit', 'info'].entries(
   link.replaceChildren(icon(name), el('span', label));
 }
 document.querySelector('.send-button').replaceChildren(icon('send'));
-document.querySelector('#more-ideas').append(icon('plus'));
+document.querySelector('#more-ideas').append(icon('shuffle'));
 document.querySelector('.header-sparkle').append(icon('sparkle'));
 function notice(text) {
   const node = document.querySelector('#storage-notice');
@@ -274,8 +275,7 @@ async function requestIdeas(request, typedText) {
   let batch = nextBatch(profile, { text, needs }, state.feedback, state.shown, ACTIVITIES);
   let result = batch.result;
   // A generic request can mention a library word that fits none of the chosen ideas.
-  const genericTemplate = plainIdeas || (asksForIdeas && !result.picks.some(({ reasons }) =>
-    reasons[0].startsWith('Picked for ' + profile.name + ' because you mentioned ')));
+  const genericTemplate = plainIdeas || (asksForIdeas && !result.picks.some(({ tags }) => tags.includes('mention')));
   const modelReply = typed && smartReady && state.smart.on && !genericTemplate;
   let reply = null;
   if (modelReply && result.picks.length) reply = await smart.reply(profile, result.picks, text).catch(() => null);
@@ -288,14 +288,14 @@ async function requestIdeas(request, typedText) {
     reply = null;
   }
   const mention = mentioned ? result.picks.map(({ reasons }) => reasons[0]?.match(/because you mentioned "([^"]+)"\.$/)?.[1]).find(Boolean) ?? '' : '';
-  const introNeeds = result.relaxed.includes('needs') ? needs.filter((need) => need !== 'outdoor' && need !== 'indoor') : needs;
+  const introNeeds = satisfiedNeeds(needs, result.picks);
   lastRequest = { needs: [...needs], text };
   state.shown = batch.shown;
   persist();
   const assistant = recipe ? 'Make a new activity for ' + profile.name + '.'
     : reply ?? introTemplate(profile, result.picks, [], introNeeds, mention);
   turn = { user: typed ? text : undefined, assistant, recipe,
-    smart: Boolean(reply), picks: result.picks, needs: introNeeds, mention };
+    smart: Boolean(reply), picks: result.picks, needs, mention };
   renderChat();
 }
 
@@ -311,8 +311,11 @@ function recipeCard(seed) {
   return card;
 }
 
+const TAG_LABELS = { mention: 'You asked', occupation: 'Past work', favorite: 'A favorite',
+  interest: 'Interest', liked: 'Like one you liked' };
+
 function ideaRow(pick) {
-  const { activity, reasons } = pick;
+  const { activity, tags = [] } = pick;
   const row = button('', () => openSheet(pick, row), 'idea-row');
   row.dataset.activityId = activity.id;
   row.setAttribute('aria-haspopup', 'dialog');
@@ -324,7 +327,9 @@ function ideaRow(pick) {
   const bar = el('span', undefined, 'category-bar color-' + categoryColor(category));
   bar.setAttribute('aria-hidden', 'true');
   metadata.append(bar, el('span', activity.minutes[0] + '\u2013' + activity.minutes[1] + ' min'));
-  text.append(el('strong', activity.title), metadata, el('span', reasons[0], 'idea-reason'));
+  const tag = tags.find((signal) => signal !== 'need');
+  if (tag) metadata.append(el('span', TAG_LABELS[tag], 'idea-tag'));
+  text.append(el('strong', activity.title), metadata, el('span', activity.summary, 'idea-summary'));
   const heart = el('span', undefined, 'saved-heart');
   heart.setAttribute('aria-hidden', 'true');
   heart.classList.toggle('is-saved', state.feedback.saved.includes(activity.id));
@@ -356,7 +361,7 @@ function openSheet(pick, trigger) {
   positionSheet();
 }
 function renderSheet() {
-  const { activity } = sheetPick;
+  const { activity, reasons, tags = [] } = sheetPick;
   sheet.replaceChildren();
   const page = el('div', undefined, 'sheet-page');
   sheet.append(page);
@@ -392,8 +397,14 @@ function renderSheet() {
   const title = el('h2', activity.title);
   title.id = 'idea-sheet-title';
   const intro = el('div', undefined, 'detail-intro');
-  intro.append(emblem, title, el('p', activity.summary),
-    el('p', activity.minutes[0] + '\u2013' + activity.minutes[1] + ' min \u00b7 ' + activity.materials.join(', '), 'metadata'));
+  intro.append(emblem, title, el('p', activity.summary));
+  const personalTags = tags.filter((tag) => tag !== 'need');
+  if (personalTags.length) {
+    // The mention reason leads. All other personal reasons follow the need reasons.
+    const reason = personalTags[0] === 'mention' ? reasons[0] : reasons.at(-personalTags.length);
+    intro.append(el('p', reason, 'metadata personal-reason'));
+  }
+  intro.append(el('p', activity.minutes[0] + '\u2013' + activity.minutes[1] + ' min \u00b7 ' + activity.materials.join(', '), 'metadata'));
   page.append(toolbar, intro, el('h3', 'Steps'));
   const steps = el('ol', undefined, 'detail-steps');
   for (const step of activity.steps) steps.append(el('li', step));
@@ -438,7 +449,7 @@ function renderSheet() {
       turn.smart = false;
       turn.thinking = false;
       if (!turn.picks.length) turn.recipe = null;
-      if (!turn.recipe) turn.assistant = turn.picks.length ? introTemplate(state.profile, turn.picks, [], turn.needs ?? [], turn.mention ?? '') : '';
+      if (!turn.recipe) turn.assistant = turn.picks.length ? introTemplate(state.profile, turn.picks, [], satisfiedNeeds(turn.needs ?? [], turn.picks), turn.mention ?? '') : '';
       if (!turn.picks.length) turn.user = undefined;
     }
     persist();
@@ -579,7 +590,7 @@ function renderSaved() {
   screenTitle(screen, 'Saved');
   const picks = ACTIVITIES.filter(({ id }) => state.feedback.saved.includes(id) && !state.feedback.disliked.includes(id));
   if (!picks.length) screen.append(el('p', 'Nothing saved yet.'));
-  for (const activity of picks) screen.append(ideaRow({ activity, reasons: ['Saved for ' + state.profile.name + '.'] }));
+  for (const activity of picks) screen.append(ideaRow({ activity }));
 }
 function renderProfile() {
   const screen = document.querySelector('#profile');
@@ -648,7 +659,7 @@ function renderSmartRow() {
   }
   if (!smartSupport) { row.append(el('p', 'Not available in this browser.', 'smart-muted')); return; }
   row.append(el('h2', 'Smart mode'), el('p', 'Chat in your own words. Runs on this device after a one-time 710 MB download.'),
-    el('p', 'Model: Llama 3.2 1B. Stored in this browser.', 'metadata'));
+    el('p', 'Model: Llama 3.2 1B.', 'metadata'));
   if (smartNotice) {
     const status = el('p', smartNotice, 'smart-status');
     status.setAttribute('role', 'status');

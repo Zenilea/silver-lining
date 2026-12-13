@@ -1,4 +1,4 @@
-import { CATEGORIES, OCCUPATIONS, LIMITS, TIMES, MINUTES, SAMPLE_PROFILE } from './taxonomy.js';
+import { CATEGORIES, OCCUPATIONS, LIMITS, TIMES, MINUTES, SAMPLE_PROFILE, NEEDS } from './taxonomy.js';
 import { occupationGroup, suggest } from './engine.js';
 
 const options = (pairs) => pairs.map(([id, label, description]) => ({ id, label, description }));
@@ -118,10 +118,28 @@ export function isIdeasRequest(text) {
   return typeof text === 'string' && /\b(idea|ideas|suggest\w*|recommend\w*|activity|activities|something to do|what (should|can|could) (we|i) do|what to do|what now|anything)\b/i.test(text);
 }
 
+export function satisfiedNeeds(needs, picks) {
+  if (!picks.length) return [];
+  return needs.filter((need) => picks.every(({ activity }) => {
+    switch (need) {
+      case 'calm':
+      case 'restless': return activity.goodFor.includes(need);
+      case 'short': return activity.minutes[0] <= 10;
+      case 'outdoor':
+      case 'indoor': return activity.setting === need || activity.setting === 'either';
+      default: return false;
+    }
+  }));
+}
+
 export function nextBatch(profile, request, feedback, shown, activities) {
   const baseline = suggest(profile, { ...request, exclude: [] }, feedback, activities);
   const excluded = suggest(profile, { ...request, exclude: shown }, feedback, activities);
-  const cycle = excluded.exhausted || excluded.relaxed.length > baseline.relaxed.length;
+  const needs = (request.needs ?? []).filter((need) => NEEDS.includes(need));
+  const extra = excluded.relaxed.filter((preference) => !baseline.relaxed.includes(preference));
+  const allowsExtra = extra.every((preference) => preference === 'timeOfDay'
+    || (preference === 'minutes' && !needs.includes('short')));
+  const cycle = excluded.exhausted || !allowsExtra || satisfiedNeeds(needs, excluded.picks).length !== needs.length;
   const result = cycle ? baseline : excluded;
   return { result, shown: [...new Set([...(cycle ? [] : shown), ...result.picks.map(({ activity }) => activity.id)])] };
 }

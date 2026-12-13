@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { QUESTIONS, nextQuestion, applyAnswer, QUICK_REQUESTS, introTemplate, isCareQuestion, careReply, sampleWalkthrough, nextBatch, smallTalkReply, isIdeasRequest, recipeSeed } from '../js/chat.js';
+import { QUESTIONS, nextQuestion, applyAnswer, QUICK_REQUESTS, introTemplate, isCareQuestion, careReply, sampleWalkthrough, nextBatch, satisfiedNeeds, smallTalkReply, isIdeasRequest, recipeSeed } from '../js/chat.js';
 import { SAMPLE_PROFILE } from '../js/taxonomy.js';
 import { ACTIVITIES } from '../js/activities.js';
 import { suggest, parseNeeds, textMatches } from '../js/engine.js';
@@ -292,3 +292,104 @@ for (const [label, profile, expected] of [
 ]) {
   test('recipe seed uses the ' + label, () => assert.deepEqual(recipeSeed(profile), expected));
 }
+
+
+for (const profile of [SAMPLE_PROFILE, { ...SAMPLE_PROFILE, interests: ['music'] }]) {
+  test('first four batches have three primary categories with ' + profile.interests.join(', '), () => {
+    let shown = [];
+    for (let i = 0; i < 4; i++) {
+      const batch = nextBatch(profile, { needs: [] }, emptyFeedback, shown, ACTIVITIES);
+      const categories = batch.result.picks.map(({ activity }) => activity.categories[0]);
+      assert.equal(categories.length, 3);
+      assert.equal(new Set(categories).size, 3);
+      shown = batch.shown;
+    }
+  });
+}
+
+test('real-library picks expose matched signals in rank order', () => {
+  const today = suggest(SAMPLE_PROFILE, { needs: [] }, emptyFeedback, ACTIVITIES);
+  assert.ok(today.picks[0].tags.includes('occupation'));
+  const calming = suggest(SAMPLE_PROFILE, { needs: ['calm'] }, emptyFeedback, ACTIVITIES);
+  assert.equal(calming.picks[0].tags[0], 'need');
+  const activity = { ...calming.picks[0].activity, cost: 0, occupations: ['building_repair'],
+    keywords: ['garden', 'baking'], categories: ['nature'] };
+  const feedback = { ...emptyFeedback, liked: [activity.id] };
+  const { picks } = suggest(SAMPLE_PROFILE, { needs: ['calm'], text: 'baking' }, feedback, [activity], 1);
+  assert.deepEqual(picks[0].tags, ['need', 'mention', 'occupation', 'favorite', 'interest', 'liked']);
+});
+
+const eveningProfile = { ...SAMPLE_PROFILE, stage: 'middle', timeOfDay: 'evening', minutes: 10,
+  budget: 'home', limits: ['mobility'] };
+
+test('six evening Today batches expand beyond calm ideas without relaxing the budget', () => {
+  const eligible = ACTIVITIES.filter((activity) => activity.stages.includes('middle') && activity.seated && activity.cost === 0);
+  const goal = Math.min(18, eligible.length);
+  const seen = new Set();
+  let shown = [];
+  let sawNonCalm = false;
+  for (let i = 0; i < 6 && seen.size < goal; i++) {
+    const batch = nextBatch(eveningProfile, { needs: [] }, emptyFeedback, shown, ACTIVITIES);
+    for (const { activity } of batch.result.picks) {
+      assert.ok(eligible.includes(activity));
+      assert.ok(!seen.has(activity.id), activity.id);
+      seen.add(activity.id);
+      if (!activity.goodFor.includes('calm')) sawNonCalm = true;
+    }
+    shown = batch.shown;
+  }
+  assert.equal(seen.size, goal);
+  assert.ok(sawNonCalm);
+});
+
+test('a late-stage evening profile cycles through every safe home-budget idea before starting over', () => {
+  const profile = { ...eveningProfile, stage: 'late' };
+  const eligible = ACTIVITIES.filter((activity) => activity.stages.includes('late') && activity.seated && activity.cost === 0);
+  let shown = [];
+  const seen = new Set();
+  for (let i = 0; i < Math.ceil(eligible.length / 3); i++) {
+    const batch = nextBatch(profile, { needs: [] }, emptyFeedback, shown, ACTIVITIES);
+    for (const { activity } of batch.result.picks) {
+      assert.ok(eligible.includes(activity));
+      assert.ok(!seen.has(activity.id), activity.id);
+      seen.add(activity.id);
+    }
+    shown = batch.shown;
+  }
+  assert.deepEqual(seen, new Set(eligible.map(({ id }) => id)));
+  assert.equal(nextBatch(profile, { needs: [] }, emptyFeedback, shown, ACTIVITIES).shown.length, 3);
+});
+
+test('repeated Calming requests restart before offering a non-calming batch', () => {
+  let shown = [];
+  for (let i = 0; i < 10; i++) {
+    const batch = nextBatch(eveningProfile, { needs: ['calm'] }, emptyFeedback, shown, ACTIVITIES);
+    assert.equal(batch.result.picks.length, 3);
+    assert.ok(batch.result.picks.every(({ activity }) => activity.goodFor.includes('calm')));
+    shown = batch.shown;
+  }
+});
+
+test('intro needs require a match on every idea and use the minimum duration for short', () => {
+  const picks = [
+    { activity: { goodFor: ['calm', 'restless'], minutes: [10, 30], setting: 'either' } },
+    { activity: { goodFor: ['restless'], minutes: [5, 20], setting: 'outdoor' } },
+  ];
+  const needs = ['calm', 'restless', 'short', 'outdoor', 'indoor'];
+  assert.deepEqual(satisfiedNeeds(needs, picks), ['restless', 'short', 'outdoor']);
+  picks[1].activity.minutes = [11, 20];
+  assert.deepEqual(satisfiedNeeds(needs, picks), ['restless', 'outdoor']);
+  assert.deepEqual(satisfiedNeeds(needs, []), []);
+});
+
+test('exclusion cannot extend a ten-minute request or spend past the home budget', () => {
+  const base = ACTIVITIES.find((activity) => activity.id === 'music-through-the-day');
+  const shortHome = [0, 1, 2].map((i) => ({ ...base, id: 'short-' + i, minutes: [10, 15], cost: 0 }));
+  const longer = [0, 1, 2].map((i) => ({ ...base, id: 'long-' + i, minutes: [20, 25], cost: 0 }));
+  const paid = [0, 1, 2].map((i) => ({ ...base, id: 'paid-' + i, minutes: [10, 15], cost: 1 }));
+  const shown = shortHome.map(({ id }) => id);
+  for (const [needs, remaining] of [[['short'], longer], [[], paid]]) {
+    const { result } = nextBatch(eveningProfile, { needs }, emptyFeedback, shown, [...shortHome, ...remaining]);
+    assert.deepEqual(result.picks.map(({ activity }) => activity.id), shown);
+  }
+});
