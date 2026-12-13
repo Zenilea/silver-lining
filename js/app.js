@@ -17,8 +17,8 @@ let route = '';
 let requestSequence = 0;
 let smartReady = false;
 let smartLoading = false;
+let smartLoadPending = false;
 let smartRemoving = false;
-let smartEverLoaded = false;
 let smartSupport = null;
 let supportCheck = null;
 let smartOperation = 0;
@@ -363,7 +363,25 @@ function syncCardButtons(id) {
 
 function trySample() {
   const different = state.profile && QUESTIONS.some(({ id }) => JSON.stringify(state.profile[id]) !== JSON.stringify(SAMPLE_PROFILE[id]));
-  if (different && !window.confirm('Replace the current profile and its saved activity history with the fictional sample person, Walter?')) return false;
+  if (state.profile && !different) {
+    if (editing) { editing = null; chatReady = false; }
+    if (!chatReady) {
+      chatReady = true;
+      messages = [];
+      log.replaceChildren();
+      addMessage('Welcome back. Choose a request for another good moment with ' + state.profile.name + '.');
+      const previous = ACTIVITIES.filter(({ id }) => state.shown.includes(id));
+      const result = suggest(state.profile, { text: '', needs: [], exclude: [] }, state.feedback, previous);
+      if (result.picks.length) {
+        const message = { kind: 'suggestions', ...result, exhausted: false, thinking: false, needs: [], mention: '' };
+        messages.push(message);
+        renderSuggestion(message);
+      }
+    }
+    go('chat');
+    return true;
+  }
+  if (different && !window.confirm('Replace the current profile with the fictional sample person, Walter? Your saved and liked ideas and activity history will be cleared.')) return false;
   state.profile = JSON.parse(JSON.stringify(SAMPLE_PROFILE));
   state.feedback = { liked: [], disliked: [], saved: [] };
   state.shown = [];
@@ -451,9 +469,9 @@ function renderProfile() {
       const operation = ++smartOperation;
       smartReady = false;
       smartLoading = false;
-      smartRemoving = false;
+      smartRemoving = true;
       smartNotice = '';
-      const removal = smartEverLoaded ? smart.unload() : Promise.resolve(true);
+      const removal = smart.unload();
       const cleared = clearState();
       state = loadState(null);
       messages = [];
@@ -468,9 +486,16 @@ function renderProfile() {
       for (const content of document.querySelectorAll('.content-screen')) content.replaceChildren();
       history.replaceState(null, '', `${location.pathname}#/welcome`);
       renderRoute();
-      notice(cleared ? 'Your profile, activity history, and feedback were deleted from this browser.' : 'This session is cleared. Browser storage is unavailable, so saved data could not be removed.');
+      const dataNotice = cleared ? 'Your profile, activity history, and feedback were deleted from this browser.'
+        : 'This session is cleared. Browser storage is unavailable, so saved data could not be removed.';
+      notice(dataNotice + ' Removing downloaded model files...');
       const removed = await removal;
-      if (operation === smartOperation && !removed) notice('Your session is cleared. Downloaded model files could not all be removed; clear browser site data to remove any remaining files.');
+      if (operation === smartOperation) {
+        smartRemoving = false;
+        renderSmartRow();
+        notice(dataNotice + (removed ? ' Downloaded model data is cleared from this app.'
+          : ' Downloaded model removal could not be confirmed. Clear browser site data to remove any remaining files.'));
+      }
     }, 'danger'));
   renderSmartRow();
 }
@@ -496,7 +521,7 @@ function renderSmartRow() {
   row.append(el('h2', 'Smart mode'), el('p', 'An optional language model that runs on this device. It understands typed messages and personalizes the wording. It only chooses from the same sourced activity ideas.'));
   const choices = el('fieldset', undefined, 'smart-choices');
   choices.append(el('legend', 'Choose a model'));
-  choices.disabled = smartLoading || smartReady || smartRemoving;
+  choices.disabled = smartLoading || smartLoadPending || smartReady || smartRemoving;
   for (const [size, model] of Object.entries(smart.MODELS)) {
     const label = el('label', undefined, 'smart-choice');
     const radio = el('input');
@@ -537,7 +562,7 @@ function renderSmartRow() {
   }));
   else {
     const turnOn = button('Turn on', startSmart, 'primary');
-    turnOn.disabled = smartRemoving;
+    turnOn.disabled = smartRemoving || smartLoadPending;
     actions.append(turnOn);
   }
   const remove = button('Remove downloaded model', async () => {
@@ -552,7 +577,7 @@ function renderSmartRow() {
     const removed = await smart.unload();
     if (operation !== smartOperation) return;
     smartRemoving = false;
-    smartNotice = removed ? 'Downloaded model removed.' : 'Smart mode is off. If download files remain, clear this site\'s data in your browser.';
+    smartNotice = removed ? 'Downloaded model data is cleared from this app.' : 'Downloaded model removal could not be confirmed. Clear browser site data to remove any remaining files.';
     renderSmartRow();
   }, 'text-button');
   remove.disabled = smartRemoving;
@@ -561,11 +586,11 @@ function renderSmartRow() {
 }
 
 async function startSmart() {
-  if (smartLoading || smartReady || smartRemoving) return;
+  if (smartLoading || smartLoadPending || smartReady || smartRemoving) return;
   const operation = ++smartOperation;
-  smartEverLoaded = true;
   smartReady = false;
   smartLoading = true;
+  smartLoadPending = true;
   smartProgress = 0;
   smartNotice = '';
   state.smart.on = false;
@@ -594,10 +619,10 @@ async function startSmart() {
     smartReady = false;
     state.smart.on = false;
     smartNotice = "Smart mode couldn't start on this device. Everything else still works.";
-  }
-  if (operation === smartOperation) {
+  } finally {
+    smartLoadPending = false;
     smartLoading = false;
-    persist();
+    if (operation === smartOperation) persist();
     renderSmartRow();
   }
 }
@@ -663,7 +688,7 @@ function renderAbout() {
   heading(screen, 'about', 'A familiar spark', 'Ideas for good moments together.');
   section(screen, 'How Silver Lining works', 'A few answers about a life, interests, and everyday needs help us choose three ideas from a sourced activity library. You can ask for a calmer moment, a short activity, or something outdoors. Stage and physical needs always guide the choices.');
   section(screen, 'Why familiar activities can help', 'Familiar skills and routines often stay longer than memory of recent events. Music and photos can bring back feelings and memories. Choices and small successes can support a sense of purpose, enjoyment, and connection.');
-  section(screen, 'Your privacy', 'Everything you enter stays in this browser on this device. No accounts, analytics, or tracking. No answers are sent anywhere. Your profile, activity history, requests, and feedback use local storage. Conversation bubbles are kept for this session; profile answers and typed activity requests remain on this device. You can delete saved data in Profile. On a shared device, delete your data when finished. If you turn on Smart mode, the model files are downloaded once from a public model host; your answers are still never sent anywhere.');
+  section(screen, 'Your privacy', 'Everything you enter stays in this browser on this device. No accounts, analytics, or tracking. No answers are sent anywhere. Your profile, activity history, requests, and feedback use local storage. Conversation bubbles are kept for this session; profile answers and typed activity requests remain on this device. You can delete saved data in Profile. On a shared device, delete your data when finished. If you turn on Smart mode, the model and the open-source library that runs it are downloaded once from public hosts (Hugging Face and jsDelivr); your answers are still never sent anywhere.');
   section(screen, 'Ideas only, not medical advice', 'Choose what feels comfortable, stay nearby, and stop if an activity causes discomfort. For caregiver support, the Alzheimer’s Foundation of America (AFA) Helpline is 866-232-8484.');
   section(screen, 'A student prototype', "Created for an AP Psychology Alzheimer's Innovation Project. Walter is a fictional sample person. This prototype offers activity ideas for engagement, comfort, and quality of life.");
   const sources = el('section', undefined, 'panel');

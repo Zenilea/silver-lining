@@ -6,13 +6,17 @@ export function validNeeds(value) {
   return [...new Set(value.needs)];
 }
 
-export function validIntro(text, name) {
+export function validIntro(text, name, titles = []) {
   if (typeof text !== 'string' || typeof name !== 'string' || !name.trim()) return null;
   const trimmed = text.trim();
   if (!trimmed || trimmed.length > 400 || !trimmed.includes(name)
-    || /\b(cure|slow|prevent|reverse|treat|medic|dose|diagnos)/i.test(trimmed)
+    || /\b(cure|slow|prevent|reverse|treat|medic|dose|diagnos|improv|memory|memories|brain|heal|therap|symptom|sharp|disease|dementia|alzheimer|cognit|decline)/i.test(trimmed)
     || /[<>]|\bhttp|www\./i.test(trimmed)
-    || /\b(he|she|his|her|him)\b/i.test(trimmed)) return null;
+    || /\b(he|she|his|her|him|hers|himself|herself|they|them|their|theirs|themselves)\b/i.test(trimmed)) return null;
+  const titleWords = new Set((Array.isArray(titles) ? titles : [])
+    .flatMap((title) => typeof title === 'string' ? title.toLowerCase().match(/\b[a-z]+\b/g) ?? [] : []));
+  const restricted = trimmed.match(/\b(walk|walking|outside|outdoors|drive|driving|stairs|cook|cooking|stove|knife|tool|tools)\b/gi) ?? [];
+  if (restricted.some((word) => !titleWords.has(word.toLowerCase()))) return null;
   return trimmed;
 }
 

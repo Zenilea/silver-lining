@@ -113,7 +113,7 @@ export const NEED_KEYWORDS = {
     'nice day', 'beautiful day', 'go out'],
   indoor: ['indoor', 'indoors', 'inside', 'rain', 'raining', 'rainy', 'storm',
     'stormy', 'snow', 'snowing', 'too hot', 'too cold', 'stay in', 'snowy', 'stuck inside',
-    'stuck in the house', 'bad weather', 'cold', 'hot', 'stay inside'],
+    'stuck in the house', 'bad weather', 'stay inside', 'hot out', 'hot outside', 'cold out', 'cold outside', 'freezing', 'heat wave'],
 };
 
 export const SAMPLE_PROFILE = {

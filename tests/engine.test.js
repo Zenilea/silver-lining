@@ -291,3 +291,26 @@ test('extended needs still match whole words and phrases', () => {
   assert.deepEqual(parseNeeds('we are short on time before bed in bad weather'), ['short', 'calm', 'indoor']);
   assert.deepEqual(parseNeeds('he will not stop getting up'), []);
 });
+
+
+test('malformed physical limits use every limit instead of dropping protection', () => {
+  for (const limits of ['mobility', null, undefined, 7, {}]) {
+    const { picks } = suggest(profile({ limits }), request, empty, FIXTURES);
+    assert.ok(picks.length);
+    for (const { activity } of picks) {
+      assert.equal(activity.seated, true);
+      assert.equal(activity.needsHands, false);
+      assert.equal(activity.needsVision, false);
+      assert.equal(activity.needsHearing, false);
+    }
+  }
+});
+
+test('illness and temperament do not imply indoor weather', () => {
+  assert.deepEqual(parseNeeds('he has a cold'), []);
+  assert.deepEqual(parseNeeds('hot-headed'), []);
+  assert.deepEqual(parseNeeds('it is really hot out there'), ['indoor']);
+  for (const text of ['too hot', 'too cold', 'hot outside', 'cold out', 'cold outside', 'freezing', 'heat wave']) {
+    assert.ok(parseNeeds(text).includes('indoor'), text);
+  }
+});

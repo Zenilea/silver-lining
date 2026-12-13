@@ -11,6 +11,7 @@ let loadedSize = null;
 let lifecycle = 0;
 let deleteThrough = 0;
 let activeCall = null;
+let pendingLoad = null;
 const modelIds = Object.values(MODELS).flatMap(({ f16, f32 }) => [f16, f32]);
 
 export async function isSupported() {
@@ -36,12 +37,22 @@ async function deleteCached(id) {
   catch { return false; }
 }
 
-export async function load(size, onProgress = () => {}) {
+export function load(size, onProgress = () => {}) {
+  if (pendingLoad) return Promise.reject(new Error('The previous model load is still finishing.'));
+  const pending = loadModel(size, onProgress);
+  pendingLoad = pending;
+  const settled = () => { if (pendingLoad === pending) pendingLoad = null; };
+  pending.then(settled, settled);
+  return pending;
+}
+
+async function loadModel(size, onProgress) {
   const ticket = ++lifecycle;
   const model = MODELS[size];
   if (!model) throw new Error('Unknown model size.');
   const adapter = await globalThis.navigator?.gpu?.requestAdapter();
   if (!adapter) throw new Error('WebGPU is unavailable.');
+  if (ticket !== lifecycle) throw new Error('Model loading was canceled.');
   const modelId = adapter.features.has('shader-f16') ? model.f16 : model.f32;
   let loaded = null;
   try {
@@ -134,27 +145,29 @@ export function writeIntro(profile, picks) {
   if (loadedSize !== 'better') return Promise.resolve(null);
   return infer(async (current) => {
     const clean = (text) => String(text ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, '').slice(0, 60);
+    const titles = picks.map(({ activity }) => activity.title);
     const data = 'Name: ' + clean(profile.name) + '. Past work: ' + clean(profile.occupation.text)
-      + '. Activities: ' + picks.map(({ activity }) => activity.title).join('; ') + '.';
+      + '. Activities: ' + titles.join('; ') + '.';
     const response = await current.chat.completions.create({
       messages: [
         { role: 'system', content: "You write a short, warm note to a family caregiver. Two sentences, under 45 words. Use the person's name. Mention the activities by name. Never use he, she, his, her, or him. No medical claims." },
         { role: 'user', content: 'Name: Maria. Past work: school cook. Activities: Stir a simple recipe; Fold towels; Music through the day.' },
         { role: 'assistant', content: 'Here are three ideas for a good moment with Maria. Stirring a simple recipe may feel familiar after years in a school kitchen, and folding towels or playing favorite music can bring comfort too.' },
-        { role: 'user', content: 'Name: James. Past work: farmer. Activities: Tend the houseplants; Look through a photo album; Take a short walk.' },
-        { role: 'assistant', content: 'These ideas were chosen with James in mind. Tending the houseplants connects with a life spent farming, and a photo album or a short walk can offer an easy, pleasant moment together.' },
+        { role: 'user', content: 'Name: James. Past work: farmer. Activities: Tend the houseplants; Look through a photo album; Listen to favorite songs.' },
+        { role: 'assistant', content: 'These ideas were chosen with James in mind. Tending the houseplants connects with a life spent farming, and a photo album or a few favorite songs can offer an easy, pleasant moment together.' },
         { role: 'user', content: data },
       ],
       temperature: 0.2,
       max_tokens: 80,
     });
-    return validIntro(response.choices?.[0]?.message?.content, profile.name);
+    return validIntro(response.choices?.[0]?.message?.content, profile.name, titles);
   });
 }
 
 // Turning off releases memory; the default also removes this app's model files.
 export async function unload(removeCached = true) {
   const ticket = ++lifecycle;
+  const settling = pendingLoad;
   if (removeCached) deleteThrough = lifecycle;
   activeCall?.cancel();
   activeCall = null;
@@ -162,8 +175,20 @@ export async function unload(removeCached = true) {
   engine = null;
   loadedSize = null;
   try { await previous?.unload(); } catch { /* Releasing GPU memory is best effort. */ }
+  try { await settling; } catch { /* A canceled or failed load still needs cache cleanup. */ }
   if (!removeCached) return true;
   if (ticket !== lifecycle) return false;
-  const removed = await Promise.all(modelIds.map(deleteCached));
-  return removed.every(Boolean);
+  if (webllm) await Promise.all(modelIds.map(deleteCached));
+  if (ticket !== lifecycle) return false;
+  return clearModelCaches();
+}
+
+async function clearModelCaches() {
+  try {
+    const storage = globalThis.caches;
+    if (!storage) return true;
+    const names = (await storage.keys()).filter((name) => name.startsWith('webllm/'));
+    await Promise.allSettled(names.map((name) => storage.delete(name)));
+    return !(await storage.keys()).some((name) => name.startsWith('webllm/'));
+  } catch { return false; }
 }

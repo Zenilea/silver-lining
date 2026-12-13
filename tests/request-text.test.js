@@ -22,9 +22,11 @@ test('short, missing and non-string request text leave suggestions unchanged', (
   assert.equal(textMatches('zzzz qqqq', ACTIVITIES), false);
 });
 
-test('textMatches and ranking share keyword and title matching with singular words', () => {
+test('request text matches keyword words only, with singular matching', () => {
   assert.equal(textMatches('BAKING pies', ACTIVITIES), true);
-  const activity = { ...ACTIVITIES[0], id: 'title-match', title: 'Paint flowers', keywords: ['neutral'] };
+  const activity = { ...ACTIVITIES[0], id: 'keyword-match', title: 'Paint flowers', keywords: ['neutral'] };
+  assert.equal(textMatches('FLOWERS', [activity]), false);
+  activity.keywords = ['flower'];
   assert.equal(textMatches('FLOWERS', [activity]), true);
   assert.equal(textMatches('flowering', [activity]), false);
   const { picks } = suggest(profile, { text: 'FLOWERS paint' }, feedback, [activity], 1);
@@ -60,4 +62,25 @@ test('singular and plural repetitions count as one request word', () => {
     { ...ACTIVITIES[0], id: 'z-flower', title: 'Flower time', keywords: ['flower'] },
   ];
   assert.equal(suggest(profile, { text: 'flowers flower garden' }, feedback, activities, 1).picks[0].activity.id, 'a-garden');
+});
+
+
+test('everyday words do not create activity mentions', () => {
+  const text = 'Mom had a hard time with everything today';
+  assert.equal(textMatches(text, ACTIVITIES), false);
+  assert.deepEqual(suggest(profile, { text }, feedback, ACTIVITIES), suggest(profile, {}, feedback, ACTIVITIES));
+  for (const word of ['with', 'make', 'into', 'together', 'play', 'hand', 'hands', 'keep', 'morning', 'family', 'friend', 'friends']) {
+    assert.equal(textMatches(word, ACTIVITIES), false, word);
+  }
+});
+
+test('stopwords win even when explicitly listed as activity keywords', () => {
+  const activity = { ...ACTIVITIES[0], keywords: ['time', 'family', 'hand', 'friend', 'activity'] };
+  assert.equal(textMatches('time family hands friends activities', [activity]), false);
+});
+
+test('a specific piano mention still ranks music first', () => {
+  const { picks } = suggest(profile, { text: 'he used to play the piano' }, feedback, ACTIVITIES);
+  assert.ok(picks[0].activity.categories.includes('music'));
+  assert.equal(picks[0].reasons[0], 'Picked for Walter because you mentioned "piano".');
 });

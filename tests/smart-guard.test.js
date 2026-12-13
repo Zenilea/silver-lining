@@ -36,7 +36,7 @@ for (const unsafe of ['<', '>', 'http://example.com', 'https://example.com', 'ww
   });
 }
 
-for (const pronoun of ['he', 'she', 'his', 'her', 'him']) {
+for (const pronoun of ['he', 'she', 'his', 'her', 'him', 'hers', 'himself', 'herself', 'they', 'them', 'their', 'theirs', 'themselves']) {
   test('validIntro rejects person pronoun: ' + pronoun, () => {
     assert.equal(validIntro('Walter may enjoy this. ' + pronoun.toUpperCase() + ' can join.', 'Walter'), null);
   });
@@ -59,4 +59,34 @@ test('validLabel accepts one known need or none', () => {
 test('validLabel rejects everything outside the one-label contract', () => {
   for (const value of [null, [], 'calm', {}, { label: 'fly' }, { label: [] },
     { label: ['calm'] }, { label: 'CALM' }, { needs: ['calm'] }]) assert.equal(validLabel(value), null);
+});
+
+
+for (const claim of ['improve memory and keep the mind sharp', 'ease symptoms and help the brain heal',
+  'therapy-like', 'Walter can do this with herself, himself, they, them, their']) {
+  test('validIntro rejects reviewer example: ' + claim, () => {
+    assert.equal(validIntro('Walter may ' + claim + '.', 'Walter'), null);
+  });
+}
+
+for (const word of ['improvement', 'memory', 'memories', 'brain', 'healing', 'therapy', 'symptoms',
+  'sharp', 'disease', 'dementia', 'Alzheimer', 'cognitive', 'decline']) {
+  test('validIntro rejects additional claim root: ' + word, () => {
+    assert.equal(validIntro('Walter may enjoy ' + word + '.', 'Walter'), null);
+  });
+}
+
+for (const word of ['walk', 'walking', 'outside', 'outdoors', 'drive', 'driving', 'stairs',
+  'cook', 'cooking', 'stove', 'knife', 'tool', 'tools']) {
+  test('intro can mention ' + word + ' only when a picked title contains that word', () => {
+    const text = 'Walter may enjoy ' + word + '.';
+    assert.equal(validIntro(text, 'Walter'), null);
+    assert.equal(validIntro(text, 'Walter', ['Fold towels']), null);
+    assert.equal(validIntro(text, 'Walter', ['An idea about ' + word.toUpperCase()]), text);
+  });
+}
+
+test('picked-title allowance uses whole words', () => {
+  assert.equal(validIntro('Walter may enjoy walking.', 'Walter', ['Walk together']), null);
+  assert.equal(validIntro('Walter may enjoy a walkway.', 'Walter', []), 'Walter may enjoy a walkway.');
 });

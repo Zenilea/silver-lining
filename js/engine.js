@@ -1,4 +1,4 @@
-import { BUDGETS, CATEGORIES, OCCUPATIONS, NEEDS, NEED_KEYWORDS } from './taxonomy.js';
+import { BUDGETS, CATEGORIES, OCCUPATIONS, NEEDS, NEED_KEYWORDS, LIMITS } from './taxonomy.js';
 
 const normalize = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const hasKeyword = (text, keyword) => ` ${text} `.includes(` ${normalize(keyword)} `);
@@ -26,19 +26,22 @@ export function occupationGroup(text) {
 
 const GOOD_FOR_NEEDS = ['restless', 'calm', 'short'];
 const singular = (word) => word.replace(/s$/, '');
+const REQUEST_STOPWORDS = new Set(('time with make into together play hand keep morning afternoon evening night today '
+  + 'family friend like love loved used have that this from they them some thing something anything everything '
+  + 'good nice need want help idea activity activities mom dad home house hard really very much just feel feeling').split(' ').map(singular));
 const asArray = (value) => Array.isArray(value) ? value : [];
 
 function requestWords(text) {
   if (typeof text !== 'string') return [];
   const words = new Map();
   for (const word of normalize(text).split(' ')) {
-    if (word.length > 3 && !words.has(singular(word))) words.set(singular(word), word);
+    if (word.length > 3 && !REQUEST_STOPWORDS.has(singular(word)) && !words.has(singular(word))) words.set(singular(word), word);
   }
   return [...words.values()];
 }
 
 function matchingTextWords(activity, words) {
-  const vocabulary = new Set([...activity.keywords, activity.title]
+  const vocabulary = new Set(activity.keywords
     .flatMap((text) => normalize(text).split(' ')).map(singular));
   return words.filter((word) => vocabulary.has(singular(word)));
 }
@@ -101,7 +104,8 @@ export function suggest(profile, request, feedback, activities, count = 3) {
     ...profile,
     favorite: typeof profile.favorite === 'string' ? profile.favorite : '',
     interests: asArray(profile.interests),
-    limits: asArray(profile.limits),
+    limits: Array.isArray(profile.limits) ? profile.limits
+      : Object.hasOwn(profile, 'limits') ? LIMITS.map(({ id }) => id) : [],
     occupation: profile.occupation ?? { group: 'other', text: '' },
     budget: BUDGETS.includes(profile.budget) ? profile.budget : 'any',
     minutes: profile.minutes ?? 60,
