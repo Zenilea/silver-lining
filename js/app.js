@@ -1,0 +1,521 @@
+import { SAMPLE_PROFILE, CATEGORIES } from './taxonomy.js';
+import { ACTIVITIES } from './activities.js';
+import { SOURCES } from './sources.js';
+import { suggest, parseNeeds } from './engine.js';
+import { QUESTIONS, QUICK_REQUESTS, nextQuestion, applyAnswer, introTemplate } from './chat.js';
+import { loadState, saveState, clearState } from './storage.js';
+
+let state = loadState();
+let messages = [];
+let chatReady = false;
+let editing = null;
+let selected = [];
+let lastNeeds = [];
+let route = '';
+const disclaimer = "Ideas only, not medical advice. A student prototype for an AP Psychology Alzheimer's Innovation Project.";
+const log = document.querySelector('#chat-log');
+const optionBox = document.querySelector('#chat-options');
+const input = document.querySelector('#chat-input');
+const nav = document.querySelector('.bottom-nav');
+const labels = { name: 'First name or nickname', stage: 'Stage', occupation: 'Former occupation',
+  interests: 'Hobbies and interests', favorite: 'Favorite activity', limits: 'Physical limits',
+  budget: 'Materials and budget', timeOfDay: 'Best time of day', minutes: 'Activity length' };
+
+function el(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+function button(text, action, className) {
+  const node = el('button', text, className);
+  node.type = 'button';
+  node.addEventListener('click', action);
+  return node;
+}
+
+function notice(text) {
+  const node = document.querySelector('#storage-notice');
+  node.textContent = text;
+  node.hidden = !text;
+}
+
+function persist() {
+  const saved = saveState(state);
+  notice(saved ? '' : 'Browser storage is unavailable. You can keep using the app, but changes may be lost when you close it.');
+  return saved;
+}
+
+function go(destination) {
+  if (location.hash === `#/${destination}`) renderRoute();
+  else location.hash = `#/${destination}`;
+}
+
+function newest() {
+  requestAnimationFrame(() => {
+    // A set of cards is one reply; start at its intro rather than its last button.
+    const latest = log.lastElementChild;
+    if (latest) log.scrollTop = latest.offsetTop - 12;
+  });
+}
+
+function addMessage(text, role = 'assistant') {
+  messages.push({ kind: 'text', text, role });
+  log.append(el('div', text, `bubble ${role}`));
+  newest();
+}
+
+function activeQuestion() {
+  return editing ? QUESTIONS.find(({ id }) => id === editing) : nextQuestion(state.profile);
+}
+
+function answerLabel(question, value) {
+  if (value === undefined) return 'Not answered yet';
+  if (question.id === 'occupation') return value.text;
+  if (question.kind === 'multi') return value.map((id) => question.options.find((o) => o.id === id)?.label ?? id).join(', ') || (question.id === 'limits' ? 'None of these' : 'No interests selected');
+  if (question.kind === 'single') return question.options.find((o) => o.id === value)?.label ?? String(value);
+  return value || 'Skipped';
+}
+
+function showQuestion() {
+  selected = [];
+  const question = activeQuestion();
+  if (question) {
+    if (editing && question.kind === 'multi') selected = [...(state.profile[question.id] ?? [])];
+    addMessage(question.prompt(state.profile ?? {}));
+  }
+  renderOptions();
+}
+
+function initializeChat() {
+  if (chatReady) return;
+  chatReady = true;
+  messages = [];
+  log.replaceChildren();
+  addMessage('Welcome. A few familiar details can help us find ideas for comfort, enjoyment, and connection. A first name or nickname is enough.');
+  if (editing) { showQuestion(); return; }
+  for (const question of QUESTIONS) {
+    if (state.profile && Object.hasOwn(state.profile, question.id)) {
+      addMessage(question.prompt(state.profile));
+      addMessage(answerLabel(question, state.profile[question.id]), 'user');
+    }
+  }
+  if (nextQuestion(state.profile)) showQuestion();
+  else requestIdeas(QUICK_REQUESTS[0]);
+}
+
+function renderOptions() {
+  optionBox.replaceChildren();
+  const question = activeQuestion();
+  optionBox.classList.toggle('quick-requests', !question);
+  const progress = document.querySelector('#chat-progress');
+  progress.textContent = editing ? `Editing: ${labels[editing]}` : question
+    ? `Getting to know a person · ${QUESTIONS.indexOf(question) + 1} of ${QUESTIONS.length}`
+    : `Ideas chosen for ${state.profile.name}`;
+  input.placeholder = question?.id === 'occupation' ? 'Type a former job…' : question?.kind === 'text' ? 'Type an answer…' : question ? 'Tap an option above…' : 'What would feel good today?';
+  if (!question) {
+    for (const request of QUICK_REQUESTS) optionBox.append(button(request.label, () => requestIdeas(request)));
+    return;
+  }
+  for (const option of question.options ?? []) {
+    const chip = button(option.label, () => {
+      if (question.kind !== 'multi') { answer(question, option.id); return; }
+      selected = selected.includes(option.id) ? selected.filter((id) => id !== option.id) : [...selected, option.id];
+      chip.setAttribute('aria-pressed', String(selected.includes(option.id)));
+      chip.textContent = `${selected.includes(option.id) ? '✓ ' : ''}${option.label}`;
+    }, option.description ? 'stage-chip' : '');
+    if (option.description) chip.append(el('span', option.description, 'chip-description'));
+    if (question.kind === 'multi') {
+      chip.setAttribute('aria-pressed', String(selected.includes(option.id)));
+      if (selected.includes(option.id)) chip.textContent = `✓ ${option.label}`;
+    }
+    optionBox.append(chip);
+  }
+  if (question.kind === 'multi') {
+    if (question.id === 'limits') optionBox.append(button('None of these', () => answer(question, [])));
+    optionBox.append(button('Continue', () => answer(question, selected), 'primary'));
+  }
+  if (question.optional) optionBox.append(button('Skip', () => answer(question, '')));
+  if (editing) optionBox.append(button('Cancel edit', () => { editing = null; chatReady = false; go('profile'); }, 'text-button'));
+}
+
+function answer(question, value) {
+  try { state.profile = applyAnswer(state.profile, question.id, value); }
+  catch { addMessage('Please add an answer, or tap one of the options.'); return; }
+  addMessage(answerLabel(question, state.profile[question.id]), 'user');
+  input.value = '';
+  persist();
+  if (editing) {
+    editing = null;
+    chatReady = false;
+    messages = [];
+    go('profile');
+  } else if (nextQuestion(state.profile)) showQuestion();
+  else {
+    addMessage('Thank you. You can choose a quick request below or type what would help today.');
+    requestIdeas(QUICK_REQUESTS[0]);
+  }
+}
+
+function requestIdeas(request, typedText) {
+  const needs = request.id === 'different' ? [...lastNeeds] : [...request.needs];
+  lastNeeds = needs;
+  addMessage(typedText ?? request.label, 'user');
+  if (typedText) state.requests.push({ text: typedText, date: new Date().toISOString() });
+  const result = suggest(state.profile, { needs, exclude: request.id === 'different' ? state.shown : [] }, state.feedback, ACTIVITIES);
+  state.shown = [...new Set([...state.shown, ...result.picks.map(({ activity }) => activity.id)])];
+  persist();
+  const message = { kind: 'suggestions', ...result };
+  messages.push(message);
+  renderSuggestion(message);
+  renderOptions();
+  newest();
+}
+
+function renderSuggestion(result) {
+  const reply = el('div', undefined, 'suggestion-reply');
+  const remaining = result.picks.filter(({ activity }) => !state.feedback.disliked.includes(activity.id));
+  if (remaining.length) reply.append(el('div', introTemplate(state.profile, remaining, result.relaxed), 'bubble assistant'));
+  for (const pick of remaining) reply.append(activityCard(pick));
+  if (result.exhausted) {
+    const bubble = el('div', undefined, 'bubble assistant');
+    bubble.append(el('p', "You've seen every idea that fits right now."), button('Start over with all ideas', () => {
+      state.shown = [];
+      persist();
+      requestIdeas({ id: 'today', label: 'Start over with all ideas', needs: lastNeeds });
+    }));
+    reply.append(bubble);
+  }
+  if (reply.childNodes.length) log.append(reply);
+}
+
+function redrawMessages() {
+  log.replaceChildren();
+  for (const message of messages) {
+    if (message.kind === 'text') log.append(el('div', message.text, `bubble ${message.role}`));
+    else renderSuggestion(message);
+  }
+}
+
+function activityCard({ activity, reasons }) {
+  const card = el('article', undefined, 'card');
+  card.dataset.activityId = activity.id;
+  const category = CATEGORIES.find(({ id }) => id === activity.categories[0]);
+  card.append(el('p', category.label, 'category'), el('h2', activity.title), el('p', activity.summary));
+  const why = el('div', undefined, 'why');
+  why.append(el('h3', `Why this fits ${state.profile.name}`));
+  const list = el('ul');
+  for (const reason of reasons) list.append(el('li', reason));
+  why.append(list);
+  card.append(why, el('p', `${activity.minutes[0]}–${activity.minutes[1]} minutes · ${['Things at home', 'Small budget', 'Larger budget'][activity.cost]}`, 'metadata'),
+    el('p', `Materials: ${activity.materials.join(', ')}`, 'metadata'));
+  const details = el('details');
+  details.append(el('summary', 'Steps, adaptation & safety'));
+  const steps = el('ol');
+  for (const step of activity.steps) steps.append(el('li', step));
+  const stage = state.profile.stage === 'unsure' ? 'middle' : state.profile.stage;
+  details.append(steps, el('h3', 'At this stage'));
+  details.append(el('p', activity.adapt[stage] ?? 'This activity was saved for a different stage. Ask for new ideas in Chat to match the current profile.'));
+  if (activity.safety) {
+    const safety = el('div', undefined, 'safety');
+    safety.append(el('h3', 'Safety note'), el('p', activity.safety));
+    details.append(safety);
+  }
+  const source = SOURCES[activity.source];
+  card.append(details, el('p', `Source: ${source.short}`, 'source'));
+  const actions = el('div', undefined, 'card-actions');
+  const liked = state.feedback.liked.includes(activity.id);
+  const like = button(liked ? '✓ Liked it' : 'Liked it', () => {
+    if (!state.feedback.liked.includes(activity.id)) state.feedback.liked.push(activity.id);
+    persist();
+    syncCardButtons(activity.id);
+  });
+  like.dataset.action = 'like';
+  like.setAttribute('aria-pressed', String(liked));
+  const saved = state.feedback.saved.includes(activity.id);
+  const save = button(saved ? '✓ Saved' : 'Save', () => {
+    state.feedback.saved = state.feedback.saved.includes(activity.id)
+      ? state.feedback.saved.filter((id) => id !== activity.id) : [...state.feedback.saved, activity.id];
+    persist();
+    syncCardButtons(activity.id);
+    if (route === 'saved') renderSaved();
+  });
+  save.dataset.action = 'save';
+  save.setAttribute('aria-pressed', String(saved));
+  actions.append(like, button('Not for us', () => {
+    if (!state.feedback.disliked.includes(activity.id)) state.feedback.disliked.push(activity.id);
+    state.feedback.liked = state.feedback.liked.filter((id) => id !== activity.id);
+    state.feedback.saved = state.feedback.saved.filter((id) => id !== activity.id);
+    persist();
+    for (const old of document.querySelectorAll('[data-activity-id]')) {
+      if (old.dataset.activityId !== activity.id) continue;
+      const acknowledgement = el('p', "Thanks. This idea won't be suggested again.", 'bubble');
+      acknowledgement.setAttribute('role', 'status');
+      acknowledgement.tabIndex = -1;
+      const heldFocus = old.contains(document.activeElement);
+      old.replaceWith(acknowledgement);
+      if (heldFocus) acknowledgement.focus();
+    }
+  }), save);
+  card.append(actions);
+  return card;
+}
+
+function syncCardButtons(id) {
+  for (const card of document.querySelectorAll('[data-activity-id]')) {
+    if (card.dataset.activityId !== id) continue;
+    for (const [action, list, yes, no] of [['like', 'liked', '✓ Liked it', 'Liked it'], ['save', 'saved', '✓ Saved', 'Save']]) {
+      const control = card.querySelector(`[data-action="${action}"]`);
+      const on = state.feedback[list].includes(id);
+      control.textContent = on ? yes : no;
+      control.setAttribute('aria-pressed', String(on));
+    }
+  }
+}
+
+function trySample() {
+  const different = state.profile && QUESTIONS.some(({ id }) => JSON.stringify(state.profile[id]) !== JSON.stringify(SAMPLE_PROFILE[id]));
+  if (different && !window.confirm('Replace the current profile and its saved activity history with the fictional sample person, Walter?')) return false;
+  state.profile = JSON.parse(JSON.stringify(SAMPLE_PROFILE));
+  state.feedback = { liked: [], disliked: [], saved: [] };
+  state.shown = [];
+  lastNeeds = [];
+  editing = null;
+  chatReady = true;
+  messages = [];
+  log.replaceChildren();
+  addMessage('Meet Walter, a fictional sample person. Walter worked in building maintenance, loved gardening and music, and uses a walker.');
+  requestIdeas(QUICK_REQUESTS[0]);
+  go('chat');
+  return true;
+}
+
+function renderWelcome() {
+  const screen = document.querySelector('#welcome');
+  screen.replaceChildren();
+  const cloud = el('span', undefined, 'logo-cloud hero-cloud');
+  cloud.setAttribute('aria-hidden', 'true');
+  const title = el('h1', 'Good moments\nstart with knowing\na person.');
+  title.id = 'welcome-title';
+  title.style.whiteSpace = 'pre-line';
+  screen.append(cloud, el('p', 'A familiar place to start', 'eyebrow'), title,
+    el('p', 'Personalized activity ideas for caregivers, inspired by a life and everyday needs.', 'lead'));
+  const actions = el('div', undefined, 'actions');
+  actions.append(button(state.profile ? 'Continue in Chat' : 'Get started', () => go('chat'), 'primary'),
+    button('Try with a sample person', trySample));
+  screen.append(actions, el('p', 'Everything you enter stays on this device.', 'privacy-line'), el('p', disclaimer, 'disclaimer'));
+}
+
+function heading(screen, id, title, subtitle) {
+  screen.replaceChildren();
+  const h1 = el('h1', title);
+  h1.id = `${id}-title`;
+  screen.append(h1);
+  if (subtitle) screen.append(el('p', subtitle));
+}
+
+function renderSaved() {
+  const screen = document.querySelector('#saved');
+  heading(screen, 'saved', 'Good moments to keep', 'Your saved and liked activities, all in one place.');
+  const ids = [...new Set([...state.feedback.saved, ...state.feedback.liked])].filter((id) => !state.feedback.disliked.includes(id));
+  const activities = ACTIVITIES.filter(({ id }) => ids.includes(id));
+  if (!activities.length || !state.profile) {
+    const panel = el('div', undefined, 'panel');
+    panel.append(el('h2', 'A place for favorites'), el('p', 'Tap Save or Liked it on an activity in Chat to keep an idea here.'), button('Find an idea', () => go('chat'), 'primary'));
+    screen.append(panel);
+    return;
+  }
+  const list = el('div', undefined, 'card-list');
+  // Reuse engine reasons while keeping saved cards available after a profile edit.
+  const matches = suggest(state.profile, { needs: [], exclude: [] }, state.feedback, ACTIVITIES, ACTIVITIES.length).picks;
+  for (const activity of activities) list.append(activityCard(matches.find((pick) => pick.activity.id === activity.id) ??
+    { activity, reasons: [`An idea kept for a moment with ${state.profile.name}. Review the current stage and needs before trying it.`] }));
+  screen.append(list);
+}
+
+function renderProfile() {
+  const screen = document.querySelector('#profile');
+  heading(screen, 'profile', 'A person, not a checklist', 'Familiar details help us choose a good place to start.');
+  if (!state.profile) screen.append(button('Get started in Chat', () => go('chat'), 'primary'));
+  else {
+    const answers = el('dl', undefined, 'profile-answers');
+    for (const question of QUESTIONS) {
+      const row = el('div', undefined, 'profile-answer');
+      const edit = button('Edit', () => {
+        editing = question.id;
+        chatReady = false;
+        go('chat');
+      });
+      edit.setAttribute('aria-label', `Edit ${labels[question.id].toLowerCase()}`);
+      row.append(el('dt', labels[question.id]), el('dd', answerLabel(question, state.profile[question.id])), edit);
+      answers.append(row);
+    }
+    screen.append(answers);
+  }
+  const smartRow = el('div');
+  smartRow.id = 'smart-mode-row';
+  // Smart mode is mounted here by the later, separate task.
+  screen.append(smartRow, el('p', 'Your profile and activity history are saved only in this browser on this device.', 'privacy-line'),
+    button('Delete all my data', () => {
+      if (!window.confirm('Delete your profile, activity history, and feedback from this device? This cannot be undone.')) return;
+      const cleared = clearState();
+      state = loadState(null);
+      messages = [];
+      lastNeeds = [];
+      editing = null;
+      chatReady = false;
+      log.replaceChildren();
+      optionBox.replaceChildren();
+      document.querySelector('#chat-progress').textContent = '';
+      input.value = '';
+      for (const content of document.querySelectorAll('.content-screen')) content.replaceChildren();
+      history.replaceState(null, '', `${location.pathname}#/welcome`);
+      renderRoute();
+      notice(cleared ? 'Your profile, activity history, and feedback were deleted from this browser.' : 'This session is cleared. Browser storage is unavailable, so saved data could not be removed.');
+    }, 'danger'));
+}
+
+function renderFeedback() {
+  const screen = document.querySelector('#feedback');
+  heading(screen, 'feedback', 'Help make brighter days', "Request a feature or tell us what's missing.");
+  screen.append(el('p', 'Saved on this device only in this prototype.', 'privacy-line'));
+  const form = el('form', undefined, 'feedback-form');
+  const label = el('label', 'Your feedback');
+  label.htmlFor = 'feedback-input';
+  const text = el('textarea');
+  text.id = 'feedback-input';
+  text.name = 'feedback';
+  text.required = true;
+  text.maxLength = 4000;
+  text.placeholder = 'An idea, a wish, something we missed…';
+  const submit = el('button', 'Save feedback on this device', 'primary');
+  submit.type = 'submit';
+  const status = el('p', '', 'status');
+  status.setAttribute('role', 'status');
+  form.append(label, text, submit, status);
+  const entries = el('div');
+  function showEntries() {
+    entries.replaceChildren();
+    if (state.requests.length) entries.append(el('h2', 'Your notes and requests'));
+    for (const request of [...state.requests].reverse()) {
+      const entry = el('div', undefined, 'feedback-entry');
+      const time = el('time', Number.isNaN(Date.parse(request.date)) ? request.date : new Date(request.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }));
+      time.dateTime = request.date;
+      entry.append(el('p', request.text), time);
+      entries.append(entry);
+    }
+  }
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (!text.value.trim()) { text.focus(); return; }
+    state.requests.push({ text: text.value.trim(), date: new Date().toISOString() });
+    const saved = persist();
+    text.value = '';
+    status.textContent = saved ? 'Feedback saved on this device. Thank you.' : 'Feedback kept for this session. Browser storage is unavailable.';
+    showEntries();
+  });
+  showEntries();
+  screen.append(form, entries);
+}
+
+function section(screen, title, text) {
+  const panel = el('section', undefined, 'panel');
+  panel.append(el('h2', title), el('p', text));
+  screen.append(panel);
+}
+
+function reference(apa, title) {
+  const item = el('li');
+  const start = apa.indexOf(title);
+  item.append(document.createTextNode(apa.slice(0, start)), el('em', title), document.createTextNode(apa.slice(start + title.length)));
+  return item;
+}
+
+function renderAbout() {
+  const screen = document.querySelector('#about');
+  heading(screen, 'about', 'A familiar spark', 'Ideas for good moments together.');
+  section(screen, 'How Silver Lining works', 'A few answers about a life, interests, and everyday needs help us choose three ideas from a sourced activity library. You can ask for a calmer moment, a short activity, or something outdoors. Stage and physical needs always guide the choices.');
+  section(screen, 'Why familiar activities can help', 'Familiar skills and routines often stay longer than memory of recent events. Music and photos can bring back feelings and memories. Choices and small successes can support a sense of purpose, enjoyment, and connection.');
+  section(screen, 'Your privacy', 'Everything you enter stays in this browser on this device. No accounts, analytics, or tracking. No answers are sent anywhere. Your profile, activity history, requests, and feedback use local storage. Conversation bubbles are kept for this session; profile answers and typed activity requests remain on this device. You can delete saved data in Profile. On a shared device, delete your data when finished.');
+  section(screen, 'Ideas only, not medical advice', 'Choose what feels comfortable, stay nearby, and stop if an activity causes discomfort. For caregiver support, the Alzheimer’s Foundation of America (AFA) Helpline is 866-232-8484.');
+  section(screen, 'A student prototype', "Created for an AP Psychology Alzheimer's Innovation Project. Walter is a fictional sample person. This prototype offers activity ideas for engagement, comfort, and quality of life.");
+  const sources = el('section', undefined, 'panel');
+  sources.append(el('h2', 'Sources & class presentations'));
+  const list = el('ul', undefined, 'references');
+  const titles = {
+    afa_guide: "Alzheimer's today: A caregiver resource guide for Alzheimer's & dementia-related illnesses",
+    afa_stages: "Therapeutic activities for 3 main stages of Alzheimer's disease",
+    alz_assoc: 'Activities',
+    nia: "Adapting activities for people with Alzheimer's disease",
+  };
+  for (const source of Object.values(SOURCES)) list.append(reference(source.apa, titles[source.id]));
+  list.append(reference("Daly, L. (2026, November 19). Alzheimer's Disease Project Kick-Off. Alzheimer's Foundation of America.", "Alzheimer's Disease Project Kick-Off"),
+    reference("Gloeckner, S. (2026, December 1). Alzheimer's and Dementia Care. Peachtree Christian Health.", "Alzheimer's and Dementia Care"));
+  sources.append(list);
+  screen.append(sources, el('p', disclaimer, 'disclaimer'));
+}
+
+function renderRoute() {
+  const requested = location.hash.slice(2);
+  route = ['welcome', 'chat', 'saved', 'profile', 'feedback', 'about'].includes(requested) ? requested : state.profile ? 'chat' : 'welcome';
+  if (location.hash !== `#/${route}`) history.replaceState(null, '', `${location.pathname}${location.search}#/${route}`);
+  for (const screen of document.querySelectorAll('.screen')) screen.hidden = screen.id !== route;
+  nav.hidden = route === 'welcome';
+  for (const link of nav.querySelectorAll('a')) {
+    if (link.hash === `#/${route}`) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  if (route === 'welcome') renderWelcome();
+  else if (route === 'chat') {
+    initializeChat();
+    redrawMessages();
+    renderOptions();
+    newest();
+  } else if (route === 'saved') renderSaved();
+  else if (route === 'profile') renderProfile();
+  else if (route === 'feedback') renderFeedback();
+  else renderAbout();
+  const heading = document.querySelector(`#${route} h1`);
+  if (heading) { heading.tabIndex = -1; heading.focus({ preventScroll: true }); }
+}
+
+document.querySelector('#chat-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const text = input.value.trim();
+  if (!text) return;
+  const question = activeQuestion();
+  if (question) {
+    if (question.kind === 'text' || question.id === 'occupation') answer(question, text);
+    else {
+      addMessage(text, 'user');
+      input.value = '';
+      addMessage('Please tap an option above so we can use the right answer. For several choices, tap Continue when ready.');
+    }
+  } else {
+    input.value = '';
+    const needs = parseNeeds(text);
+    requestIdeas({ id: 'typed', label: 'Ideas for today', needs }, text);
+  }
+});
+
+function resizeApp() {
+  const viewport = window.visualViewport;
+  const height = viewport?.height ?? window.innerHeight;
+  document.documentElement.style.setProperty('--phone-scale', Math.min(1, Math.max(0.1, (height - 24) / 844)));
+  document.documentElement.style.setProperty('--app-height', `${height}px`);
+  document.documentElement.style.setProperty('--viewport-top', `${viewport?.offsetTop ?? 0}px`);
+  document.querySelector('#app').classList.toggle('keyboard-open', window.innerWidth <= 520 && height < window.innerHeight * 0.75);
+  if (route === 'chat') newest();
+}
+window.addEventListener('resize', resizeApp);
+window.visualViewport?.addEventListener('resize', resizeApp);
+window.visualViewport?.addEventListener('scroll', resizeApp);
+window.addEventListener('hashchange', renderRoute);
+resizeApp();
+if (new URLSearchParams(location.search).get('sample') === '1') {
+  // Handle the query only once, so refresh/back cannot silently replace a later edit.
+  history.replaceState(null, '', `${location.pathname}${location.hash}`);
+  trySample();
+}
+renderRoute();
