@@ -1,9 +1,10 @@
 import { SAMPLE_PROFILE, CATEGORIES } from './taxonomy.js';
 import { ACTIVITIES } from './activities.js';
 import { SOURCES } from './sources.js';
-import { suggest, parseNeeds } from './engine.js';
+import { suggest, parseNeeds, textMatches } from './engine.js';
 import { QUESTIONS, QUICK_REQUESTS, nextQuestion, applyAnswer, introTemplate } from './chat.js';
 import { loadState, saveState, clearState } from './storage.js';
+import * as smart from './smart.js';
 
 let state = loadState();
 let messages = [];
@@ -11,7 +12,18 @@ let chatReady = false;
 let editing = null;
 let selected = [];
 let lastNeeds = [];
+let lastText = '';
 let route = '';
+let requestSequence = 0;
+let smartReady = false;
+let smartLoading = false;
+let smartRemoving = false;
+let smartEverLoaded = false;
+let smartSupport = null;
+let supportCheck = null;
+let smartOperation = 0;
+let smartProgress = 0;
+let smartNotice = '';
 const disclaimer = "Ideas only, not medical advice. A student prototype for an AP Psychology Alzheimer's Innovation Project.";
 const log = document.querySelector('#chat-log');
 const optionBox = document.querySelector('#chat-options');
@@ -189,24 +201,63 @@ function answer(question, value) {
 }
 
 function requestIdeas(request, typedText) {
-  const needs = request.id === 'different' ? [...lastNeeds] : [...request.needs];
-  lastNeeds = needs;
+  const sequence = ++requestSequence;
+  const conversation = messages;
+  const profile = JSON.parse(JSON.stringify(state.profile));
+  const text = request.id === 'different' ? lastText : typedText ?? request.text ?? '';
+  const needs = typedText ? parseNeeds(typedText) : request.id === 'different' ? [...lastNeeds] : [...request.needs];
+  const mentioned = textMatches(text, ACTIVITIES);
   addMessage(typedText ?? request.label, 'user');
   if (typedText) state.requests.push({ text: typedText, date: new Date().toISOString() });
-  const result = suggest(state.profile, { needs, exclude: request.id === 'different' ? state.shown : [] }, state.feedback, ACTIVITIES);
-  state.shown = [...new Set([...state.shown, ...result.picks.map(({ activity }) => activity.id)])];
-  persist();
-  const message = { kind: 'suggestions', ...result };
+  const message = { kind: 'suggestions', picks: [], relaxed: [], exhausted: false, thinking: false };
   messages.push(message);
-  renderSuggestion(message);
-  renderOptions();
-  newest();
+
+  function finish(chosenNeeds) {
+    if (messages !== conversation) return;
+    if (sequence === requestSequence) { lastNeeds = chosenNeeds; lastText = text; }
+    message.needs = chosenNeeds;
+    message.mention = mentioned ? text : '';
+    Object.assign(message, suggest(profile, { text, needs: chosenNeeds,
+      exclude: request.id === 'different' ? state.shown : [] }, state.feedback, ACTIVITIES));
+    state.shown = [...new Set([...state.shown, ...message.picks.map(({ activity }) => activity.id)])];
+    persist();
+    message.thinking = smartReady && state.smart.on && state.smart.size === 'better'
+      && !chosenNeeds.length && !mentioned && message.picks.length > 0;
+    renderSuggestion(message);
+    renderOptions();
+    newest();
+    if (message.thinking) {
+      smart.writeIntro(profile, message.picks).catch(() => null).then((intro) => {
+        if (messages !== conversation) return;
+        message.thinking = false;
+        const stillFits = message.picks.every(({ activity }) => !state.feedback.disliked.includes(activity.id));
+        if (smartReady && state.smart.on && stillFits) message.intro = intro;
+        renderSuggestion(message);
+      });
+    }
+  }
+
+  if (typedText && !needs.length && !mentioned && smartReady && state.smart.on) {
+    message.thinking = true;
+    persist();
+    renderSuggestion(message);
+    renderOptions();
+    newest();
+    smart.parseRequest(typedText).catch(() => null).then((parsed) => {
+      finish(smartReady && state.smart.on && parsed?.length ? parsed : needs);
+    });
+  } else finish(needs);
 }
 
 function renderSuggestion(result) {
   const reply = el('div', undefined, 'suggestion-reply');
   const remaining = result.picks.filter(({ activity }) => !state.feedback.disliked.includes(activity.id));
-  if (remaining.length) reply.append(el('div', introTemplate(state.profile, remaining, result.relaxed), 'bubble assistant'));
+  if (result.thinking) reply.append(el('div', 'Thinking...', 'bubble assistant thinking'));
+  else if (remaining.length) {
+    const template = introTemplate(state.profile, remaining, result.relaxed, result.needs ?? [], result.mention ?? '');
+    const relaxation = template.slice(introTemplate(state.profile, remaining, [], result.needs ?? [], result.mention ?? '').length);
+    reply.append(el('div', result.intro ? result.intro + relaxation : template, 'bubble assistant'));
+  }
   for (const pick of remaining) reply.append(activityCard(pick));
   if (result.exhausted) {
     const bubble = el('div', undefined, 'bubble assistant');
@@ -217,7 +268,9 @@ function renderSuggestion(result) {
     }));
     reply.append(bubble);
   }
-  if (reply.childNodes.length) log.append(reply);
+  if (result.element?.parentElement === log) result.element.replaceWith(reply);
+  else if (reply.childNodes.length) log.append(reply);
+  result.element = reply;
 }
 
 function redrawMessages() {
@@ -315,6 +368,7 @@ function trySample() {
   state.feedback = { liked: [], disliked: [], saved: [] };
   state.shown = [];
   lastNeeds = [];
+  lastText = '';
   editing = null;
   chatReady = true;
   messages = [];
@@ -363,7 +417,7 @@ function renderSaved() {
   }
   const list = el('div', undefined, 'card-list');
   // Reuse engine reasons while keeping saved cards available after a profile edit.
-  const matches = suggest(state.profile, { needs: [], exclude: [] }, state.feedback, ACTIVITIES, ACTIVITIES.length).picks;
+  const matches = suggest(state.profile, { text: '', needs: [], exclude: [] }, state.feedback, ACTIVITIES, ACTIVITIES.length).picks;
   for (const activity of activities) list.append(activityCard(matches.find((pick) => pick.activity.id === activity.id) ??
     { activity, reasons: [`An idea kept for a moment with ${state.profile.name}. Review the current stage and needs before trying it.`] }));
   screen.append(list);
@@ -390,14 +444,21 @@ function renderProfile() {
   }
   const smartRow = el('div');
   smartRow.id = 'smart-mode-row';
-  // Smart mode is mounted here by the later, separate task.
+  smartRow.className = 'smart-mode';
   screen.append(smartRow, el('p', 'Your profile and activity history are saved only in this browser on this device.', 'privacy-line'),
-    button('Delete all my data', () => {
-      if (!window.confirm('Delete your profile, activity history, and feedback from this device? This cannot be undone.')) return;
+    button('Delete all my data', async () => {
+      if (!window.confirm('Delete your profile, activity history, feedback, and downloaded model from this device? This cannot be undone.')) return;
+      const operation = ++smartOperation;
+      smartReady = false;
+      smartLoading = false;
+      smartRemoving = false;
+      smartNotice = '';
+      const removal = smartEverLoaded ? smart.unload() : Promise.resolve(true);
       const cleared = clearState();
       state = loadState(null);
       messages = [];
       lastNeeds = [];
+      lastText = '';
       editing = null;
       chatReady = false;
       log.replaceChildren();
@@ -408,7 +469,137 @@ function renderProfile() {
       history.replaceState(null, '', `${location.pathname}#/welcome`);
       renderRoute();
       notice(cleared ? 'Your profile, activity history, and feedback were deleted from this browser.' : 'This session is cleared. Browser storage is unavailable, so saved data could not be removed.');
+      const removed = await removal;
+      if (operation === smartOperation && !removed) notice('Your session is cleared. Downloaded model files could not all be removed; clear browser site data to remove any remaining files.');
     }, 'danger'));
+  renderSmartRow();
+}
+
+
+function renderSmartRow() {
+  const row = document.querySelector('#smart-mode-row');
+  if (!row) return;
+  row.replaceChildren();
+  if (smartSupport === null) {
+    row.append(el('p', 'Checking Smart mode support...', 'smart-muted'));
+    supportCheck ??= smart.isSupported().then((supported) => {
+      smartSupport = supported;
+      if (!supported && state.smart.on) { state.smart.on = false; persist(); }
+      renderSmartRow();
+    });
+    return;
+  }
+  if (!smartSupport) {
+    row.append(el('p', 'Smart mode needs a newer browser or device. Everything else works without it.', 'smart-muted'));
+    return;
+  }
+  row.append(el('h2', 'Smart mode'), el('p', 'An optional language model that runs on this device. It understands typed messages and personalizes the wording. It only chooses from the same sourced activity ideas.'));
+  const choices = el('fieldset', undefined, 'smart-choices');
+  choices.append(el('legend', 'Choose a model'));
+  choices.disabled = smartLoading || smartReady || smartRemoving;
+  for (const [size, model] of Object.entries(smart.MODELS)) {
+    const label = el('label', undefined, 'smart-choice');
+    const radio = el('input');
+    radio.type = 'radio';
+    radio.name = 'smart-size';
+    radio.value = size;
+    radio.checked = state.smart.size === size;
+    radio.addEventListener('change', () => { state.smart.size = size; persist(); });
+    const text = el('span');
+    text.append(el('strong', model.label + ' (about ' + model.mb + ' MB)'),
+      el('span', size === 'small' ? 'Understands more of what you type. Works on most recent phones.' : 'Also personalizes the wording. For newer phones and computers.', 'smart-hint'));
+    label.append(radio, text);
+    choices.append(label);
+  }
+  const status = el('p', smartNotice || (smartLoading ? 'Downloading model...' : smartReady ? 'Smart mode is on.' : 'Ready to turn on'), 'smart-status');
+  status.setAttribute('role', 'status');
+  row.append(choices, el('p', 'Typed messages are matched by keywords first. The model only helps when keywords find nothing, and it never writes activity steps or safety notes.', 'smart-muted'), el('p', 'Downloaded once from the internet, then runs on this device. Your answers are never sent anywhere.', 'smart-muted'), status);
+  if (smartLoading) {
+    const label = el('label', 'Model download: ' + Math.round(smartProgress * 100) + '%');
+    label.htmlFor = 'smart-progress';
+    label.id = 'smart-progress-label';
+    const progress = el('progress');
+    progress.id = 'smart-progress';
+    progress.max = 1;
+    progress.value = smartProgress;
+    row.append(label, progress);
+  }
+  const actions = el('div', undefined, 'smart-actions');
+  if (smartReady || smartLoading) actions.append(button('Turn off', () => {
+    ++smartOperation;
+    smartReady = false;
+    smartLoading = false;
+    state.smart.on = false;
+    smartNotice = 'Smart mode is off. Downloaded files stay on this device.';
+    persist();
+    renderSmartRow();
+    void smart.unload(false);
+  }));
+  else {
+    const turnOn = button('Turn on', startSmart, 'primary');
+    turnOn.disabled = smartRemoving;
+    actions.append(turnOn);
+  }
+  const remove = button('Remove downloaded model', async () => {
+    const operation = ++smartOperation;
+    smartReady = false;
+    smartLoading = false;
+    smartRemoving = true;
+    state.smart.on = false;
+    smartNotice = 'Removing downloaded model...';
+    persist();
+    renderSmartRow();
+    const removed = await smart.unload();
+    if (operation !== smartOperation) return;
+    smartRemoving = false;
+    smartNotice = removed ? 'Downloaded model removed.' : 'Smart mode is off. If download files remain, clear this site\'s data in your browser.';
+    renderSmartRow();
+  }, 'text-button');
+  remove.disabled = smartRemoving;
+  actions.append(remove);
+  row.append(actions);
+}
+
+async function startSmart() {
+  if (smartLoading || smartReady || smartRemoving) return;
+  const operation = ++smartOperation;
+  smartEverLoaded = true;
+  smartReady = false;
+  smartLoading = true;
+  smartProgress = 0;
+  smartNotice = '';
+  state.smart.on = false;
+  persist();
+  renderSmartRow();
+  try {
+    await smart.load(state.smart.size, (update) => {
+      if (operation !== smartOperation) return;
+      smartProgress = Math.max(0, Math.min(1, Number(update.progress) || 0));
+      const progress = document.querySelector('#smart-progress');
+      const label = document.querySelector('#smart-progress-label');
+      if (update.text === 'Getting ready...') {
+        smartNotice = update.text;
+        const status = document.querySelector('#smart-mode-row .smart-status');
+        if (status) status.textContent = smartNotice;
+      }
+      if (progress) progress.value = smartProgress;
+      if (label) label.textContent = 'Model download: ' + Math.round(smartProgress * 100) + '%';
+    });
+    if (operation !== smartOperation) return;
+    smartReady = true;
+    state.smart.on = true;
+    smartNotice = 'Smart mode is on.';
+  } catch {
+    if (operation !== smartOperation) return;
+    smartReady = false;
+    state.smart.on = false;
+    smartNotice = "Smart mode couldn't start on this device. Everything else still works.";
+  }
+  if (operation === smartOperation) {
+    smartLoading = false;
+    persist();
+    renderSmartRow();
+  }
 }
 
 function renderFeedback() {
@@ -472,7 +663,7 @@ function renderAbout() {
   heading(screen, 'about', 'A familiar spark', 'Ideas for good moments together.');
   section(screen, 'How Silver Lining works', 'A few answers about a life, interests, and everyday needs help us choose three ideas from a sourced activity library. You can ask for a calmer moment, a short activity, or something outdoors. Stage and physical needs always guide the choices.');
   section(screen, 'Why familiar activities can help', 'Familiar skills and routines often stay longer than memory of recent events. Music and photos can bring back feelings and memories. Choices and small successes can support a sense of purpose, enjoyment, and connection.');
-  section(screen, 'Your privacy', 'Everything you enter stays in this browser on this device. No accounts, analytics, or tracking. No answers are sent anywhere. Your profile, activity history, requests, and feedback use local storage. Conversation bubbles are kept for this session; profile answers and typed activity requests remain on this device. You can delete saved data in Profile. On a shared device, delete your data when finished.');
+  section(screen, 'Your privacy', 'Everything you enter stays in this browser on this device. No accounts, analytics, or tracking. No answers are sent anywhere. Your profile, activity history, requests, and feedback use local storage. Conversation bubbles are kept for this session; profile answers and typed activity requests remain on this device. You can delete saved data in Profile. On a shared device, delete your data when finished. If you turn on Smart mode, the model files are downloaded once from a public model host; your answers are still never sent anywhere.');
   section(screen, 'Ideas only, not medical advice', 'Choose what feels comfortable, stay nearby, and stop if an activity causes discomfort. For caregiver support, the Alzheimer’s Foundation of America (AFA) Helpline is 866-232-8484.');
   section(screen, 'A student prototype', "Created for an AP Psychology Alzheimer's Innovation Project. Walter is a fictional sample person. This prototype offers activity ideas for engagement, comfort, and quality of life.");
   const sources = el('section', undefined, 'panel');
@@ -546,8 +737,7 @@ document.querySelector('#chat-form').addEventListener('submit', (event) => {
     }
   } else {
     input.value = '';
-    const needs = parseNeeds(text);
-    requestIdeas({ id: 'typed', label: 'Ideas for today', needs }, text);
+    requestIdeas({ id: 'typed', label: 'Ideas for today', needs: [] }, text);
   }
 });
 

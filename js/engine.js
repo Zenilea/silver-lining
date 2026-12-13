@@ -28,7 +28,27 @@ const GOOD_FOR_NEEDS = ['restless', 'calm', 'short'];
 const singular = (word) => word.replace(/s$/, '');
 const asArray = (value) => Array.isArray(value) ? value : [];
 
-function rank(activity, profile, needs, likedCategories) {
+function requestWords(text) {
+  if (typeof text !== 'string') return [];
+  const words = new Map();
+  for (const word of normalize(text).split(' ')) {
+    if (word.length > 3 && !words.has(singular(word))) words.set(singular(word), word);
+  }
+  return [...words.values()];
+}
+
+function matchingTextWords(activity, words) {
+  const vocabulary = new Set([...activity.keywords, activity.title]
+    .flatMap((text) => normalize(text).split(' ')).map(singular));
+  return words.filter((word) => vocabulary.has(singular(word)));
+}
+
+export function textMatches(text, activities) {
+  const words = requestWords(text);
+  return words.length > 0 && activities.some((activity) => matchingTextWords(activity, words).length > 0);
+}
+
+function rank(activity, profile, needs, likedCategories, words) {
   const occupation = profile.occupation.group !== 'other'
     && activity.occupations.includes(profile.occupation.group);
   const favoriteWords = new Set(normalize(profile.favorite).split(' ')
@@ -39,6 +59,7 @@ function rank(activity, profile, needs, likedCategories) {
   const matchingNeeds = needs.filter((need) => GOOD_FOR_NEEDS.includes(need) && activity.goodFor.includes(need));
   const matchingSettings = needs.filter((need) => ['outdoor', 'indoor'].includes(need)
     && (activity.setting === need || activity.setting === 'either'));
+  const textWords = matchingTextWords(activity, words);
   const liked = activity.categories.filter((category) => likedCategories.has(category)).length;
   const evening = profile.timeOfDay === 'evening' && activity.goodFor.includes('calm');
   const needReasons = {
@@ -69,8 +90,9 @@ function rank(activity, profile, needs, likedCategories) {
     reasons.push(`${profile.name} may enjoy sharing a comfortable activity and a moment of connection.`);
   }
 
-  const score = [Number(occupation), favorite, interests.length, liked, Number(evening)];
-  if (needs.some((need) => GOOD_FOR_NEEDS.includes(need))) score.unshift(matchingNeeds.length);
+  if (textWords.length) reasons.unshift('Picked for ' + profile.name + ' because you mentioned "' + textWords[0] + '".');
+  const score = [matchingNeeds.length + matchingSettings.length, textWords.length,
+    Number(occupation), favorite, interests.length, liked, Number(evening)];
   return { activity, reasons, score };
 }
 
@@ -84,7 +106,7 @@ export function suggest(profile, request, feedback, activities, count = 3) {
     budget: BUDGETS.includes(profile.budget) ? profile.budget : 'any',
     minutes: profile.minutes ?? 60,
   };
-  request = { ...request, needs: [...new Set(asArray(request.needs))], exclude: asArray(request.exclude) };
+  request = { ...request, text: typeof request.text === 'string' ? request.text : '', needs: [...new Set(asArray(request.needs))], exclude: asArray(request.exclude) };
   feedback = { ...feedback, liked: asArray(feedback.liked), disliked: asArray(feedback.disliked), saved: asArray(feedback.saved) };
   const stage = profile.stage === 'unsure' ? 'middle' : profile.stage;
   const blocked = new Set([...feedback.disliked, ...request.exclude]);
@@ -112,7 +134,8 @@ export function suggest(profile, request, feedback, activities, count = 3) {
 
   const likedCategories = new Set(activities.filter((activity) => feedback.liked.includes(activity.id))
     .flatMap((activity) => activity.categories));
-  const ranked = candidates.map((activity) => rank(activity, profile, request.needs, likedCategories));
+  const words = requestWords(request.text);
+  const ranked = candidates.map((activity) => rank(activity, profile, request.needs, likedCategories, words));
   ranked.sort((a, b) => {
     for (let i = 0; i < a.score.length; i++) {
       if (a.score[i] !== b.score[i]) return b.score[i] - a.score[i];

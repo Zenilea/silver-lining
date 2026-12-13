@@ -64,8 +64,21 @@ export const QUICK_REQUESTS = [
   { id: 'different', label: 'Show me different ones', needs: [] },
 ];
 
-export function introTemplate(profile, picks, relaxed = []) {
-  const opening = picks.length ? `Here ${picks.length === 1 ? 'is an idea' : `are ${picks.length} ideas`} for a good moment with ${profile.name}.` : `Let's find another good moment with ${profile.name}.`;
+export function introTemplate(profile, picks, relaxed = [], needs = [], mention = '') {
+  const count = picks.length;
+  const qualities = [needs.includes('short') ? 'quick' : '', needs.includes('calm') ? 'calming' : ''].filter(Boolean);
+  const ideas = count + (qualities.length ? ' ' + qualities.join(' and ') : '') + (count === 1 ? ' idea' : ' ideas');
+  let context = 'for ' + profile.name;
+  if (needs.includes('restless')) {
+    context = 'for when ' + profile.name + ' seems restless';
+    if (needs.includes('indoor')) context += ', while staying in';
+    else if (needs.includes('outdoor')) context += ', with time outside';
+  } else if (needs.includes('indoor') && needs.includes('outdoor')) context = 'for time inside or outside with ' + profile.name;
+  else if (needs.includes('indoor')) context = 'for staying in with ' + profile.name;
+  else if (needs.includes('outdoor')) context = 'for time outside with ' + profile.name;
+  else if (!needs.length) context = mention ? 'for ' + profile.name + ', starting with what you mentioned' : 'for a good moment with ' + profile.name;
+  const opening = count ? 'Here ' + (count === 1 ? 'is ' : 'are ') + ideas + ' ' + context + '.'
+    : "Let's find another good moment with " + profile.name + '.';
   const preferences = { timeOfDay: 'time of day preference', minutes: 'time limit', budget: 'budget preference', needs: 'indoor or outdoor preference' };
-  return [opening, ...relaxed.map((key) => `I loosened the ${preferences[key] ?? 'activity preference'} to find enough ideas.`)].join(' ');
+  return [opening, ...relaxed.map((key) => 'I loosened the ' + (preferences[key] ?? 'activity preference') + ' to find enough ideas.')].join(' ');
 }

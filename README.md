@@ -18,7 +18,9 @@ python -m http.server 8765
 
 On Windows, use `py -3 -m http.server 8765`. Open http://localhost:8765/. Alternatively, use `npx serve`. Opening the HTML directly as a file does not support JavaScript modules in many browsers.
 
-The app uses plain HTML, CSS, and JavaScript ES modules. No build step, framework, runtime dependencies, external assets, or language model is required. The empty Smart mode mount in Profile is reserved for a later task.
+The app uses plain HTML, CSS, and JavaScript ES modules. No build step, framework, runtime dependencies, external assets, or language model is required.
+
+Typed messages first use keywords and words from the activity library; an optional on-device model helps only when neither finds a match. Small adds a one-label request classifier, while Better also personalizes introductions for requests without a need or library match; both keep activity steps and safety notes unchanged. Turn it on in Profile to download Small (about 210 MB) or Better (about 710 MB); answers stay on the device and downloads never start automatically.
 
 ## Tests
 

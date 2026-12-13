@@ -276,3 +276,18 @@ test('incomplete saved data uses safe defaults without mutation', () => {
   const activities = [options({ id: 'sixty', minutes: [60, 60], cost: 2 })];
   assert.deepEqual(suggest(partial, {}, {}, activities, 1).relaxed, []);
 });
+
+
+for (const [text, expected] of [
+  ['mom seems bored', ['restless']], ['any ideas for a snowy morning', ['indoor']],
+  ['he seems worried', ['calm']], ['we are stuck in the house', ['indoor']],
+  ['the sun is out', ['outdoor']],
+]) {
+  test('common caregiver phrase: ' + text, () => assert.deepEqual(parseNeeds(text), expected));
+}
+
+test('extended needs still match whole words and phrases', () => {
+  assert.deepEqual(parseNeeds('nervously untired snowylike sunshiney fastidious'), []);
+  assert.deepEqual(parseNeeds('we are short on time before bed in bad weather'), ['short', 'calm', 'indoor']);
+  assert.deepEqual(parseNeeds('he will not stop getting up'), []);
+});

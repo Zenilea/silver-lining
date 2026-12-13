@@ -61,3 +61,25 @@ test('intro mentions the person and names every relaxed preference in plain lang
   assert.doesNotMatch(intro, /\b(cure|slow|prevent|reverse|treat)/i);
   assert.doesNotMatch(introTemplate(SAMPLE_PROFILE, [], []), /\b(cure|slow|prevent|reverse|treat)/i);
 });
+
+
+for (const [needs, mention, expected] of [
+  [['calm'], '', 'Here are 3 calming ideas for Walter.'],
+  [['restless'], '', 'Here are 3 ideas for when Walter seems restless.'],
+  [['short'], '', 'Here are 3 quick ideas for Walter.'],
+  [['outdoor'], '', 'Here are 3 ideas for time outside with Walter.'],
+  [['indoor'], '', 'Here are 3 ideas for staying in with Walter.'],
+  [['short', 'indoor'], '', 'Here are 3 quick ideas for staying in with Walter.'],
+  [[], 'baking', 'Here are 3 ideas for Walter, starting with what you mentioned.'],
+  [[], '', 'Here are 3 ideas for a good moment with Walter.'],
+]) {
+  test('intro acknowledges ' + (needs.join('+') || mention || 'today'), () => {
+    assert.equal(introTemplate(SAMPLE_PROFILE, [{}, {}, {}], [], needs, mention), expected);
+  });
+}
+
+test('request intro uses the actual count and preserves relaxed preferences', () => {
+  const text = introTemplate(SAMPLE_PROFILE, [{}], ['minutes'], ['short', 'indoor']);
+  assert.equal(text, 'Here is 1 quick idea for staying in with Walter. I loosened the time limit to find enough ideas.');
+  assert.doesNotMatch(text, /\b(he|she|his|her|him|cure|slow|prevent|reverse|treat)\b/i);
+});

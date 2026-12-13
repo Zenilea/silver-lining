@@ -101,15 +101,19 @@ export const NEEDS = ['short', 'restless', 'calm', 'outdoor', 'indoor'];
 
 export const NEED_KEYWORDS = {
   short: ['short', 'quick', 'brief', 'few minutes', 'little time', 'not much time',
-    '10 minutes', 'ten minutes', '5 minutes', 'five minutes'],
+    '10 minutes', 'ten minutes', '5 minutes', 'five minutes', 'fast', 'hurry', 'little while', 'short on time'],
   restless: ['restless', 'restlessness', 'pacing', 'fidgety', 'fidgeting', 'agitated',
-    'agitation', 'wandering', 'bored', 'burn energy', 'pent up'],
+    'agitation', 'wandering', 'bored', 'burn energy', 'pent up', 'antsy', 'sit still',
+    'full of energy', 'moving around', 'walking around', 'tapping'],
   calm: ['calm', 'calming', 'quiet', 'peaceful', 'relax', 'relaxing', 'relaxation',
-    'soothing', 'settle', 'unwind', 'anxious', 'anxiety', 'stressed', 'upset'],
+    'soothing', 'settle', 'unwind', 'anxious', 'anxiety', 'stressed', 'upset', 'worried',
+    'nervous', 'tired', 'exhausted', 'worn out', 'tearful', 'sad', 'feeling down', 'overwhelmed', 'bedtime', 'before bed'],
   outdoor: ['outdoor', 'outdoors', 'outside', 'fresh air', 'walk', 'walking',
-    'park', 'yard', 'backyard', 'patio', 'sunshine'],
+    'park', 'yard', 'backyard', 'patio', 'sunshine', 'sunny', 'sun', 'nice weather',
+    'nice day', 'beautiful day', 'go out'],
   indoor: ['indoor', 'indoors', 'inside', 'rain', 'raining', 'rainy', 'storm',
-    'stormy', 'snow', 'snowing', 'too hot', 'too cold', 'stay in'],
+    'stormy', 'snow', 'snowing', 'too hot', 'too cold', 'stay in', 'snowy', 'stuck inside',
+    'stuck in the house', 'bad weather', 'cold', 'hot', 'stay inside'],
 };
 
 export const SAMPLE_PROFILE = {
