@@ -130,7 +130,6 @@ function resetTurn() {
 function renderChat() {
   if (walkthrough) { renderWalkthrough(); return; }
   sampleControls.hidden = true;
-  document.querySelector('#chat-form').hidden = false;
   const focusedRequest = document.activeElement?.dataset.requestId;
   if (!turn) resetTurn();
   optionBox.remove();
@@ -154,6 +153,9 @@ function renderChat() {
     response.append(assistant);
   }
   response.append(optionBox);
+  if (!question && !turn.picks?.length && !turn.user && !turn.thinking) {
+    response.append(el('p', 'Tap one to get ideas.', 'empty-chat-hint'));
+  }
   if (!question) for (const pick of turn.picks ?? []) response.append(ideaRow(pick));
   log.append(response);
   renderOptions();
@@ -165,6 +167,7 @@ function renderChat() {
 function updateComposer() {
   if (walkthrough) { document.querySelector('#smart-chat-pill').hidden = true; return; }
   const question = activeQuestion();
+  document.querySelector('#chat-form').hidden = Boolean(question && question.kind !== 'text' && question.id !== 'occupation');
   const on = smartReady && state.smart.on && !question;
   document.querySelector('#smart-chat-pill').hidden = !on;
   input.placeholder = question?.id === 'occupation' ? 'Type a job or tap an option'
@@ -233,7 +236,7 @@ async function requestIdeas(request, typedText) {
   const text = typed ? typedText : previous?.text ?? '';
   let needs = typed ? parseNeeds(text) : [...(previous?.needs ?? request.needs)];
   const mentioned = textMatches(text, ACTIVITIES);
-  turn = { user: typed ? text : request.label, assistant: '', picks: [] };
+  turn = { user: typed ? text : undefined, assistant: '', picks: [] };
   if (typed) {
     state.requests.push({ text, date: new Date().toISOString() });
     persist();
@@ -269,7 +272,7 @@ async function requestIdeas(request, typedText) {
   if (cycled) state.shown = [];
   state.shown = [...new Set([...state.shown, ...result.picks.map(({ activity }) => activity.id)])];
   persist();
-  turn = { user: typed ? text : request.label, assistant: reply ?? introTemplate(profile, result.picks, [], needs, mention),
+  turn = { user: typed ? text : undefined, assistant: reply ?? introTemplate(profile, result.picks, [], needs, mention),
     smart: Boolean(reply), picks: result.picks, needs, mention };
   renderChat();
 }

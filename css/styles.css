@@ -82,9 +82,10 @@ main { display: flex; flex: 1; min-height: 0; }
 .suggestion-reply, .question-reply { display: grid; gap: 14px; min-width: 0; }
 .assistant-message { color: var(--muted); font-size: 17px; overflow-wrap: anywhere; }
 .assistant-message:empty { display: none; }
+.empty-chat-hint { color: var(--muted); font-size: 14px; margin: 0; }
 .bubble { padding: 15px 18px; border-radius: 20px; background: white; overflow-wrap: anywhere; }
 .bubble.user { align-self: flex-end; margin-left: 36px; max-width: calc(100% - 36px); padding: 8px 15px; border: 1.5px solid var(--violet); background: transparent; border-radius: 24px; color: var(--ink); font-size: 17px; }
-.chat-dock { flex-shrink: 0; padding: 10px 22px 0; background: var(--surface); }
+.chat-dock { display: flex; flex-direction: column; flex-shrink: 0; padding: 10px 22px 0; background: var(--surface); }
 .chat-options { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 9px; padding: 3px; min-width: 0; }
 .chat-options button { font-weight: 400; text-align: left; }
 .chat-options button[aria-pressed="true"] { border-color: var(--violet); color: var(--violet-text); background: white; }
@@ -99,16 +100,16 @@ main { display: flex; flex: 1; min-height: 0; }
 .chat-options .quick-choice[aria-pressed="true"] { background: transparent; }
 .quick-choice[aria-pressed="true"] .quick-circle { border-color: var(--violet); color: var(--violet-text); }
 .quick-choice[aria-pressed="true"] .quick-label { color: var(--violet-text); }
-.composer { display: flex; gap: 8px; align-items: center; }
+.composer { display: flex; flex-shrink: 0; gap: 8px; align-items: center; }
 input, textarea { width: 100%; padding: 12px 16px; background: white; border: 1.5px solid var(--line); border-radius: 26px; min-height: 48px; }
 input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 .composer input { min-width: 0; }
 .send-button { display: grid; place-items: center; width: 48px; flex-shrink: 0; padding: 0; border-radius: 50%; border-color: var(--violet); background: var(--violet); color: white; }
-.smart-pill { display: inline-block; color: var(--violet-text); background: #ece9ff; padding: 3px 9px; border-radius: 20px; margin-bottom: 6px; font-size: 14px; }
+.smart-pill { align-self: flex-start; display: inline-block; color: var(--violet-text); background: #ece9ff; padding: 3px 9px; border-radius: 20px; margin-bottom: 6px; font-size: 14px; }
 .smart-tag { display: block; font-size: 14px; margin-top: 4px; color: var(--muted); }
 .thinking { font-style: italic; }
-.more-slot { display: flex; justify-content: center; height: 76px; padding-top: 4px; }
-#more-ideas { position: relative; display: grid; place-items: center; width: 160px; height: 72px; padding: 0; border: 0; border-radius: 28px 28px 0 0; color: white; background: transparent; }
+.more-slot { display: flex; flex-shrink: 0; justify-content: center; align-items: flex-end; height: 68px; padding-top: 12px; }
+#more-ideas { position: relative; display: grid; place-items: center; width: 128px; height: 56px; flex-shrink: 0; padding: 0; border: 0; border-radius: 28px 28px 0 0; color: white; background: transparent; }
 .blob-shape { position: absolute; inset: 0; width: 100%; height: 100%; fill: var(--violet); pointer-events: none; }
 #more-ideas .line-icon { position: relative; width: 27px; height: 27px; }
 .idea-row { display: flex; align-items: flex-start; gap: 13px; width: 100%; min-width: 0; padding: 18px 16px; text-align: left; border: 0; border-radius: 20px; background: white; font-weight: 400; box-shadow: 0 4px 14px #1c1c2802; }
