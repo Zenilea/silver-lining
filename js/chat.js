@@ -1,4 +1,4 @@
-import { CATEGORIES, OCCUPATIONS, LIMITS, TIMES, MINUTES } from './taxonomy.js';
+import { CATEGORIES, OCCUPATIONS, LIMITS, TIMES, MINUTES, SAMPLE_PROFILE } from './taxonomy.js';
 import { occupationGroup } from './engine.js';
 
 const options = (pairs) => pairs.map(([id, label, description]) => ({ id, label, description }));
@@ -81,4 +81,16 @@ export function careReply(text) {
   if (!isCareQuestion(text)) return null;
   return (/\b(911|emergency)\b/i.test(text) ? 'If this is an emergency, call 911. ' : '')
     + 'I can only help with activity ideas. For care questions, call the AFA Helpline: 866-232-8484.';
+}
+
+export function answerLabel(question, value) {
+  if (value === undefined) return '\u2014';
+  if (question.id === 'occupation') return value.text;
+  if (question.kind === 'multi') return value.map((id) => question.options.find((o) => o.id === id)?.label ?? id).join(', ') || 'None';
+  if (question.kind === 'single') return question.options.find((o) => o.id === value)?.label ?? String(value);
+  return value || 'Skipped';
+}
+
+export function sampleWalkthrough() {
+  return QUESTIONS.map((question) => ({ question: question.prompt(SAMPLE_PROFILE), answer: answerLabel(question, SAMPLE_PROFILE[question.id]) }));
 }

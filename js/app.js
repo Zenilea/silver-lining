@@ -1,8 +1,8 @@
-import { SAMPLE_PROFILE, CATEGORIES } from './taxonomy.js';
+import { SAMPLE_PROFILE } from './taxonomy.js';
 import { ACTIVITIES } from './activities.js';
 import { SOURCES } from './sources.js';
 import { suggest, parseNeeds, textMatches } from './engine.js';
-import { QUESTIONS, QUICK_REQUESTS, nextQuestion, applyAnswer, introTemplate, careReply } from './chat.js';
+import { QUESTIONS, QUICK_REQUESTS, nextQuestion, applyAnswer, introTemplate, careReply, answerLabel, sampleWalkthrough } from './chat.js';
 import { loadState, saveState, clearState } from './storage.js';
 import * as smart from './smart.js';
 
@@ -16,6 +16,8 @@ let editing = null;
 let selected = [];
 let lastRequest = null;
 let route = '';
+let walkthrough = null;
+let lastQuick = null;
 let requestSequence = 0;
 let smartReady = false;
 let smartLoading = false;
@@ -34,6 +36,8 @@ const optionBox = document.querySelector('#chat-options');
 const input = document.querySelector('#chat-input');
 const nav = document.querySelector('.bottom-nav');
 const sheet = document.querySelector('#idea-sheet');
+const progress = document.querySelector('#chat-progress');
+const sampleControls = document.querySelector('#sample-controls');
 const labels = { name: 'Name', stage: 'Stage', occupation: 'Past work', interests: 'Interests',
   favorite: 'Favorite', limits: 'Keep in mind', budget: 'Materials', timeOfDay: 'Time of day', minutes: 'Length' };
 
@@ -49,6 +53,56 @@ function button(text, action, className) {
   node.addEventListener('click', action);
   return node;
 }
+const iconPaths = {
+  music: 'M9 18V5l11-2v13M9 8l11-2M9 18c0 2-5 3-5 0s5-3 5 0m11-2c0 2-5 3-5 0s5-3 5 0',
+  repair: 'M14 5a6 6 0 0 0-7 7l-4 5a2.2 2.2 0 0 0 4 3l5-5a6 6 0 0 0 7-7l-4 3-3-3 2-3Z',
+  cooking: 'M4 11h16a8 8 0 0 1-16 0ZM7 20h10M7 7V4m5 3V3m5 4V4',
+  nature: 'M20 3C7 2 2 9 6 15s15 2 14-12ZM4 21 15 10',
+  arts: 'm14 4 6-1-1 6-8 8-4-4 7-9ZM7 13c-5 0-1 7-5 8 8 1 10-4 5-8Z',
+  games: 'M6 3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3ZM7 7h.01M17 7h.01M12 12h.01M7 17h.01M17 17h.01',
+  reading: 'M12 5C8 2 4 3 2 4v15c4-2 7-1 10 1 3-2 6-3 10-1V4c-2-1-6-2-10 1Zm0 0v15',
+  reminiscence: 'M6 5h14v15H6ZM3 16V2h14M9 16l3-4 3 3 2-2 3 4M10 9h.01',
+  nurturing: 'M12 21S2 15 2 8c0-6 7-7 10-2 3-5 10-4 10 2 0 7-10 13-10 13Z',
+  movement: 'M12 3h.01M5 8l7 3 7-3m-7 3v5m0 0-5 6m5-6 5 6',
+  household: 'm3 11 9-8 9 8M5 10v11h14V10M9 21v-8h6v8',
+  outings: 'M12 22s8-8 8-14a8 8 0 0 0-16 0c0 6 8 14 8 14ZM9 8a3 3 0 1 0 6 0 3 3 0 0 0-6 0',
+  sensory: 'M8 12a4 4 0 1 0 8 0 4 4 0 0 0-8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1',
+  conversation: 'M20 4H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h3v4l5-4h8a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2ZM7 9h10M7 13h6',
+  heart: 'M12 21S2 15 2 8c0-6 7-7 10-2 3-5 10-4 10 2 0 7-10 13-10 13Z',
+  sparkle: 'M12 2c0 6-4 10-10 10 6 0 10 4 10 10 0-6 4-10 10-10-6 0-10-4-10-10Z',
+  clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 4v6l4 2',
+  pulse: 'M2 13h5l3-9 4 16 3-7h5',
+  sun: 'M8 12a4 4 0 1 0 8 0 4 4 0 0 0-8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1',
+  leaf: 'M20 3C7 2 2 9 6 15s15 2 14-12ZM4 21 15 10',
+  chat: 'M20 4H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h3v4l5-4h8a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2Z',
+  person: 'M8 7a4 4 0 1 0 8 0 4 4 0 0 0-8 0M3 22v-3a9 9 0 0 1 18 0v3',
+  edit: 'm15 3 6 6M4 14 17 1l6 6L10 20l-8 2 2-8Z',
+  info: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 8v6m0-10h.01',
+  back: 'm15 4-8 8 8 8', send: 'M12 20V4m-6 6 6-6 6 6', plus: 'M12 5v14M5 12h14',
+};
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.5');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.classList.add('line-icon');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', iconPaths[name]);
+  svg.append(path);
+  return svg;
+}
+for (const [index, name] of ['chat', 'heart', 'person', 'edit', 'info'].entries()) {
+  const link = nav.querySelectorAll('a')[index];
+  const label = link.textContent.trim().replace(/^[^A-Za-z]+/, '');
+  link.replaceChildren(icon(name), el('span', label));
+}
+document.querySelector('.send-button').replaceChildren(icon('send'));
+document.querySelector('#more-ideas').append(icon('plus'));
+document.querySelector('.header-sparkle').append(icon('sparkle'));
 function notice(text) {
   const node = document.querySelector('#storage-notice');
   node.textContent = text;
@@ -67,13 +121,6 @@ function go(destination) {
 function activeQuestion() {
   return editing ? QUESTIONS.find(({ id }) => id === editing) : nextQuestion(state.profile);
 }
-function answerLabel(question, value) {
-  if (value === undefined) return '\u2014';
-  if (question.id === 'occupation') return value.text;
-  if (question.kind === 'multi') return value.map((id) => question.options.find((o) => o.id === id)?.label ?? id).join(', ') || 'None';
-  if (question.kind === 'single') return question.options.find((o) => o.id === value)?.label ?? String(value);
-  return value || 'Skipped';
-}
 function resetTurn() {
   ++requestSequence;
   selected = editing && activeQuestion()?.kind === 'multi' ? [...(state.profile?.[editing] ?? [])] : [];
@@ -81,34 +128,42 @@ function resetTurn() {
     : state.profile.name + ' is all set. What would help right now?', picks: [] };
 }
 function renderChat() {
+  if (walkthrough) { renderWalkthrough(); return; }
+  sampleControls.hidden = true;
+  document.querySelector('#chat-form').hidden = false;
   const focusedRequest = document.activeElement?.dataset.requestId;
   if (!turn) resetTurn();
-  // The options node moves between the current question and the dock.
   optionBox.remove();
+  progress.remove();
   log.replaceChildren();
   const question = activeQuestion();
-  const progress = document.querySelector('#chat-progress');
-  progress.hidden = !question;
-  progress.textContent = question ? (QUESTIONS.indexOf(question) + 1) + ' of ' + QUESTIONS.length : '';
+  const heading = el('div', undefined, 'chat-heading');
+  const title = el('h1', question ? question.prompt(state.profile ?? {}) : 'Ideas for ' + state.profile.name);
+  title.id = 'chat-title';
+  progress.hidden = false;
+  progress.textContent = question ? (QUESTIONS.indexOf(question) + 1) + ' of ' + QUESTIONS.length
+    : new Date().toLocaleDateString(undefined, { month: 'long', day: 'numeric' });
+  heading.append(title, progress);
+  log.append(heading);
   if (turn.user) log.append(el('div', turn.user, 'bubble user'));
   const response = el('div', undefined, question ? 'question-reply' : 'suggestion-reply');
-  const assistant = el('div', turn.thinking ? 'Thinking\u2026' : turn.assistant, 'bubble assistant' + (turn.thinking ? ' thinking' : ''));
-  assistant.setAttribute('aria-live', 'polite');
-  assistant.setAttribute('aria-atomic', 'true');
-  if (turn.smart && !turn.thinking) assistant.append(el('span', 'Smart mode', 'smart-tag'));
-  response.append(assistant);
-  if (question) response.append(optionBox);
-  else {
-    for (const pick of turn.picks ?? []) response.append(ideaRow(pick));
-    document.querySelector('.chat-dock').prepend(optionBox);
+  const message = turn.thinking ? 'Thinking\u2026' : turn.assistant;
+  if (!question || message !== question.prompt(state.profile ?? {})) {
+    const assistant = el('div', message, 'assistant-message' + (turn.thinking ? ' thinking' : ''));
+    if (turn.smart && !turn.thinking) assistant.append(el('span', 'Smart mode', 'smart-tag'));
+    response.append(assistant);
   }
+  response.append(optionBox);
+  if (!question) for (const pick of turn.picks ?? []) response.append(ideaRow(pick));
   log.append(response);
   renderOptions();
   if (focusedRequest) [...optionBox.querySelectorAll('button')].find((chip) => chip.dataset.requestId === focusedRequest)?.focus({ preventScroll: true });
+  document.querySelector('#more-slot').hidden = Boolean(question) || !turn.picks?.length;
   updateComposer();
   log.scrollTop = 0;
 }
 function updateComposer() {
+  if (walkthrough) { document.querySelector('#smart-chat-pill').hidden = true; return; }
   const question = activeQuestion();
   const on = smartReady && state.smart.on && !question;
   document.querySelector('#smart-chat-pill').hidden = !on;
@@ -123,8 +178,14 @@ function renderOptions() {
   optionBox.tabIndex = question ? -1 : 0;
   optionBox.setAttribute('aria-label', question ? 'Answer options' : 'Quick options. Scroll sideways for more.');
   if (!question) {
-    for (const request of QUICK_REQUESTS) {
-      const chip = button(request.label, () => requestIdeas(request));
+    const shortLabels = ['Today', '10 min', 'Restless', 'Outdoors', 'Calming'];
+    const icons = ['sparkle', 'clock', 'pulse', 'sun', 'leaf'];
+    for (const [index, request] of QUICK_REQUESTS.slice(0, 5).entries()) {
+      const chip = button('', () => requestIdeas(request), 'quick-choice');
+      const circle = el('span', undefined, 'quick-circle');
+      circle.append(icon(icons[index]));
+      chip.append(circle, el('span', shortLabels[index], 'quick-label'));
+      chip.setAttribute('aria-pressed', String(lastQuick === request.id));
       chip.dataset.requestId = request.id;
       optionBox.append(chip);
     }
@@ -138,7 +199,7 @@ function renderOptions() {
       selected = selected.includes(option.id) ? selected.filter((id) => id !== option.id) : [...selected, option.id];
       chip.setAttribute('aria-pressed', String(selected.includes(option.id)));
       chip.textContent = (selected.includes(option.id) ? '\u2713 ' : '') + option.label;
-    }, option.description ? 'stage-chip' : '');
+    }, question.id === 'stage' ? 'stage-chip' : '');
     if (option.description) chip.append(el('span', option.description, 'chip-description'));
     if (question.kind === 'multi') {
       chip.setAttribute('aria-pressed', String(selected.includes(option.id)));
@@ -150,7 +211,7 @@ function renderOptions() {
     if (question.id === 'limits') optionBox.append(button('None', () => answer(question, [])));
     optionBox.append(button('Continue', () => answer(question, selected), 'primary'));
   }
-  if (question.optional) optionBox.append(button('Skip', () => answer(question, '')));
+  if (question.optional) optionBox.append(button('Skip', () => answer(question, ''), 'primary'));
   if (editing) optionBox.append(button('Cancel', () => { editing = null; turn = null; go('profile'); }));
   optionBox.hidden = !optionBox.childNodes.length;
 }
@@ -167,6 +228,7 @@ async function requestIdeas(request, typedText) {
   const sequence = ++requestSequence;
   const profile = structuredClone(state.profile);
   const typed = typedText !== undefined;
+  if (!typed && request.id !== 'different') lastQuick = request.id;
   const previous = request.id === 'different' ? lastRequest : null;
   const text = typed ? typedText : previous?.text ?? '';
   let needs = typed ? parseNeeds(text) : [...(previous?.needs ?? request.needs)];
@@ -217,24 +279,36 @@ function ideaRow(pick) {
   const row = button('', () => openSheet(pick, row), 'idea-row');
   row.dataset.activityId = activity.id;
   row.setAttribute('aria-haspopup', 'dialog');
+  const category = activity.categories[0];
+  const bubble = el('span', undefined, 'category-icon');
+  bubble.append(icon(category));
   const text = el('span', undefined, 'idea-row-text');
-  text.append(el('span', CATEGORIES.find(({ id }) => id === activity.categories[0])?.label ?? '', 'category'),
-    el('strong', activity.title), el('span', reasons[0], 'idea-reason'));
-  const heart = el('span', state.feedback.saved.includes(activity.id) ? '\u2665' : '', 'saved-heart');
-  heart.setAttribute('aria-label', 'Saved');
-  heart.hidden = !state.feedback.saved.includes(activity.id);
-  const arrow = el('span', '\u203a', 'row-chevron');
-  arrow.setAttribute('aria-hidden', 'true');
-  row.append(text, heart, arrow);
+  const metadata = el('span', undefined, 'row-metadata');
+  const bar = el('span', undefined, 'category-bar color-' + categoryColor(category));
+  bar.setAttribute('aria-hidden', 'true');
+  metadata.append(bar, el('span', activity.minutes[0] + '\u2013' + activity.minutes[1] + ' min'));
+  text.append(el('strong', activity.title), metadata, el('span', reasons[0], 'idea-reason'));
+  const heart = el('span', undefined, 'saved-heart');
+  heart.setAttribute('aria-hidden', 'true');
+  heart.classList.toggle('is-saved', state.feedback.saved.includes(activity.id));
+  heart.append(icon('heart'));
+  if (state.feedback.saved.includes(activity.id)) row.setAttribute('aria-label', activity.title + ', saved');
+  row.append(bubble, text, heart);
   return row;
+}
+function categoryColor(category) {
+  return { music: 'violet', repair: 'cyan', cooking: 'yellow', nature: 'green', arts: 'cyan', games: 'violet',
+    reading: 'yellow', reminiscence: 'violet', nurturing: 'green', movement: 'green', household: 'cyan',
+    outings: 'yellow', sensory: 'cyan', conversation: 'violet' }[category];
 }
 function positionSheet() {
   if (!sheet.open) return;
   const rect = document.querySelector('#app').getBoundingClientRect();
   sheet.style.left = Math.max(0, rect.left) + 'px';
+  sheet.style.top = Math.max(0, rect.top) + 'px';
   sheet.style.width = rect.width + 'px';
-  sheet.style.bottom = Math.max(0, innerHeight - rect.bottom) + 'px';
-  sheet.style.maxHeight = Math.min(rect.height - 12, (window.visualViewport?.height ?? innerHeight) - 12) + 'px';
+  sheet.style.height = rect.height + 'px';
+  sheet.style.maxHeight = rect.height + 'px';
 }
 function openSheet(pick, trigger) {
   sheetPick = pick;
@@ -247,24 +321,56 @@ function openSheet(pick, trigger) {
 function renderSheet() {
   const { activity } = sheetPick;
   sheet.replaceChildren();
-  const close = button('Close', () => sheet.close(), 'sheet-close');
+  const page = el('div', undefined, 'sheet-page');
+  sheet.append(page);
+  const toolbar = el('div', undefined, 'sheet-toolbar');
+  const close = button('', () => sheet.close(), 'icon-button sheet-close');
+  close.setAttribute('aria-label', 'Back');
+  close.append(icon('back'));
   close.autofocus = true;
+  const save = button('', () => {
+    const on = !state.feedback.saved.includes(activity.id);
+    state.feedback.saved = on ? [...state.feedback.saved, activity.id] : state.feedback.saved.filter((id) => id !== activity.id);
+    persist();
+    save.setAttribute('aria-pressed', String(on));
+    save.setAttribute('aria-label', on ? 'Unsave idea' : 'Save idea');
+    for (const row of document.querySelectorAll('.idea-row')) {
+      if (row.dataset.activityId !== activity.id) continue;
+      row.querySelector('.saved-heart').classList.toggle('is-saved', on);
+      if (on) row.setAttribute('aria-label', activity.title + ', saved');
+      else row.removeAttribute('aria-label');
+    }
+    if (route === 'saved') renderSaved();
+  }, 'icon-button sheet-save');
+  const saved = state.feedback.saved.includes(activity.id);
+  save.setAttribute('aria-pressed', String(saved));
+  save.setAttribute('aria-label', saved ? 'Unsave idea' : 'Save idea');
+  save.append(icon('heart'));
+  toolbar.append(close, save);
+  const emblem = el('div', undefined, 'detail-emblem');
+  emblem.setAttribute('aria-hidden', 'true');
+  const disc = el('div', undefined, 'detail-disc');
+  disc.append(icon(activity.categories[0]));
+  emblem.append(disc);
   const title = el('h2', activity.title);
   title.id = 'idea-sheet-title';
-  sheet.append(close, title, el('p', activity.minutes[0] + '\u2013' + activity.minutes[1] + ' min \u00b7 ' + activity.materials.join(', '), 'metadata'));
-  const steps = el('ol');
+  const intro = el('div', undefined, 'detail-intro');
+  intro.append(emblem, title, el('p', activity.summary),
+    el('p', activity.minutes[0] + '\u2013' + activity.minutes[1] + ' min \u00b7 ' + activity.materials.join(', '), 'metadata'));
+  page.append(toolbar, intro, el('h3', 'Steps'));
+  const steps = el('ol', undefined, 'detail-steps');
   for (const step of activity.steps) steps.append(el('li', step));
-  sheet.append(steps);
+  page.append(steps);
   const stage = state.profile.stage === 'unsure' ? 'middle' : state.profile.stage;
   const adaptation = el('div', undefined, 'adaptation');
   adaptation.append(el('h3', 'At this stage'), el('p', activity.adapt[stage] ?? 'No adaptation for this stage.'));
-  sheet.append(adaptation);
+  page.append(adaptation);
   if (activity.safety) {
     const safety = el('div', undefined, 'safety');
     safety.append(el('h3', 'Safety'), el('p', activity.safety));
-    sheet.append(safety);
+    page.append(safety);
   }
-  sheet.append(el('p', SOURCES[activity.source].short, 'source'));
+  page.append(el('p', SOURCES[activity.source].short, 'source'));
   const actions = el('div', undefined, 'sheet-actions');
   const liked = state.feedback.liked.includes(activity.id);
   const like = button(liked ? '\u2713 Liked it' : 'Liked it', () => {
@@ -272,24 +378,8 @@ function renderSheet() {
     persist();
     like.textContent = '\u2713 Liked it';
     like.setAttribute('aria-pressed', 'true');
-  });
+  }, 'like-button');
   like.setAttribute('aria-pressed', String(liked));
-  const saved = state.feedback.saved.includes(activity.id);
-  const save = button(saved ? '\u2713 Saved' : 'Save', () => {
-    const on = !state.feedback.saved.includes(activity.id);
-    state.feedback.saved = on ? [...state.feedback.saved, activity.id] : state.feedback.saved.filter((id) => id !== activity.id);
-    persist();
-    save.textContent = on ? '\u2713 Saved' : 'Save';
-    save.setAttribute('aria-pressed', String(on));
-    for (const row of document.querySelectorAll('.idea-row')) {
-      if (row.dataset.activityId !== activity.id) continue;
-      const heart = row.querySelector('.saved-heart');
-      heart.hidden = !on;
-      heart.textContent = on ? '\u2665' : '';
-    }
-    if (route === 'saved') renderSaved();
-  });
-  save.setAttribute('aria-pressed', String(saved));
   actions.append(like, button('Not for us', () => {
     ++requestSequence;
     if (!state.feedback.disliked.includes(activity.id)) state.feedback.disliked.push(activity.id);
@@ -304,8 +394,8 @@ function renderSheet() {
     sheet.close();
     if (route === 'chat') renderChat();
     else renderSaved();
-  }), save);
-  sheet.append(actions);
+  }));
+  page.append(actions);
 }
 sheet.addEventListener('click', (event) => {
   if (event.target !== sheet) return;
@@ -325,35 +415,112 @@ sheet.addEventListener('close', () => {
 function trySample() {
   const different = state.profile && QUESTIONS.some(({ id }) => JSON.stringify(state.profile[id]) !== JSON.stringify(SAMPLE_PROFILE[id]));
   if (different && !confirm('Replace the current profile with Walter? Saved and liked ideas and activity history will be cleared.')) return false;
-  if (!state.profile || different) {
+  cancelWalkthrough();
+  ++requestSequence;
+  editing = null;
+  walkthrough = { steps: sampleWalkthrough(), index: 0, busy: false, lastAdvance: -Infinity, timer: null, initialized: false };
+  go('chat');
+  return true;
+}
+function cancelWalkthrough() {
+  if (walkthrough) clearTimeout(walkthrough.timer);
+  walkthrough = null;
+  log.classList.remove('walkthrough');
+  sampleControls.hidden = true;
+  document.querySelector('#sample-next').disabled = false;
+}
+function renderWalkthrough() {
+  document.querySelector('#chat-form').hidden = true;
+  document.querySelector('#smart-chat-pill').hidden = true;
+  document.querySelector('#more-slot').hidden = true;
+  optionBox.remove();
+  progress.remove();
+  sampleControls.hidden = false;
+  if (walkthrough.initialized) return;
+  walkthrough.initialized = true;
+  log.replaceChildren(el('p', 'Sample walkthrough', 'walkthrough-label'));
+  log.classList.add('walkthrough');
+  log.append(el('div', walkthrough.steps[0].question, 'bubble assistant reveal'));
+  document.querySelector('#sample-next').focus({ preventScroll: true });
+  log.scrollTop = 0;
+}
+function advanceSample(fromScroll = false) {
+  const current = walkthrough;
+  if (!current || current.busy || (fromScroll && performance.now() - current.lastAdvance < 700)) return;
+  current.lastAdvance = performance.now();
+  current.busy = true;
+  document.querySelector('#sample-next').disabled = true;
+  log.append(el('div', current.steps[current.index].answer, 'bubble user reveal'));
+  log.scrollTop = log.scrollHeight;
+  current.timer = setTimeout(() => {
+    if (walkthrough !== current) return;
+    current.index++;
+    if (current.index === current.steps.length) { finishSample(); return; }
+    log.append(el('div', current.steps[current.index].question, 'bubble assistant reveal'));
+    current.busy = false;
+    document.querySelector('#sample-next').disabled = false;
+    document.querySelector('#sample-next').focus({ preventScroll: true });
+    log.scrollTop = log.scrollHeight;
+  }, 350);
+}
+function finishSample() {
+  if (!walkthrough) return;
+  cancelWalkthrough();
+  const different = !state.profile || QUESTIONS.some(({ id }) => JSON.stringify(state.profile[id]) !== JSON.stringify(SAMPLE_PROFILE[id]));
+  if (different) {
     state.profile = structuredClone(SAMPLE_PROFILE);
     state.feedback = { liked: [], disliked: [], saved: [] };
     state.shown = [];
     state.requests = [];
     persist();
   }
-  editing = null;
   lastRequest = null;
+  lastQuick = null;
   resetTurn();
-  go('chat');
-  return true;
+  turn.assistant = '';
+  renderChat();
 }
+document.querySelector('#sample-next').addEventListener('click', () => advanceSample());
+document.querySelector('#sample-skip').addEventListener('click', finishSample);
+document.querySelector('#more-ideas').addEventListener('click', () => requestIdeas(QUICK_REQUESTS.at(-1)));
+const atTranscriptBottom = () => log.scrollTop + log.clientHeight >= log.scrollHeight - 3;
+log.addEventListener('wheel', (event) => {
+  if (walkthrough && event.deltaY > 0 && atTranscriptBottom()) advanceSample(true);
+}, { passive: true });
+let touchStart = null;
+let touchAtBottom = false;
+log.addEventListener('touchstart', (event) => {
+  touchStart = event.touches[0]?.clientY;
+  touchAtBottom = atTranscriptBottom();
+}, { passive: true });
+log.addEventListener('touchend', (event) => {
+  if (walkthrough && touchAtBottom && touchStart !== null && touchStart - event.changedTouches[0]?.clientY > 30) advanceSample(true);
+  touchStart = null;
+}, { passive: true });
 function renderWelcome() {
   const screen = document.querySelector('#welcome');
   screen.replaceChildren();
-  const cloud = el('span', undefined, 'logo-cloud hero-cloud');
-  cloud.setAttribute('aria-hidden', 'true');
-  const panel = el('div', undefined, 'welcome-panel');
-  const title = el('h1', 'Silver Lining');
+  const title = el('h1', 'Silver Lining', 'sr-only');
   title.id = 'welcome-title';
-  const actions = el('div', undefined, 'actions');
-  actions.append(button('Get started', () => go('chat'), 'primary'), button('Try a sample', trySample));
-  panel.append(title, el('p', 'Ideas for good moments together.', 'tagline'), actions, el('p', 'Stays on this device.', 'privacy-line'));
-  screen.append(cloud, panel, el('p', 'Ideas only, not medical advice.', 'disclaimer'));
+  const orbit = el('div', undefined, 'start-orbit');
+  for (let index = 0; index < 3; index++) {
+    const arc = el('span', undefined, 'orbit-arc arc-' + index);
+    arc.setAttribute('aria-hidden', 'true');
+    orbit.append(arc);
+  }
+  orbit.append(button('START', () => go('chat'), 'start-button primary'));
+  screen.append(title, orbit, el('p', 'Ideas for good moments together.', 'tagline'), button('Try a sample', trySample, 'sample-button'),
+    el('p', 'Stays on this device.', 'privacy-line'), el('p', 'Ideas only, not medical advice.', 'disclaimer'));
+}
+function screenTitle(screen, text) {
+  const title = el('h1', text);
+  title.id = screen.id + '-title';
+  screen.append(title);
 }
 function renderSaved() {
   const screen = document.querySelector('#saved');
   screen.replaceChildren();
+  screenTitle(screen, 'Saved');
   const picks = ACTIVITIES.filter(({ id }) => state.feedback.saved.includes(id) && !state.feedback.disliked.includes(id));
   if (!picks.length) screen.append(el('p', 'Nothing saved yet.'));
   for (const activity of picks) screen.append(ideaRow({ activity, reasons: ['Saved for ' + state.profile.name + '.'] }));
@@ -361,14 +528,17 @@ function renderSaved() {
 function renderProfile() {
   const screen = document.querySelector('#profile');
   screen.replaceChildren();
+  screenTitle(screen, 'Profile');
   const list = el('dl', undefined, 'profile-answers');
   for (const question of QUESTIONS) {
     const row = el('div', undefined, 'profile-answer');
-    const edit = button('Edit', () => {
+    const edit = button('', () => {
       editing = question.id;
       resetTurn();
       go('chat');
     });
+    edit.className = 'icon-button';
+    edit.append(icon('edit'));
     edit.setAttribute('aria-label', 'Edit ' + labels[question.id]);
     row.append(el('dt', labels[question.id]), el('dd', answerLabel(question, state.profile?.[question.id])), edit);
     list.append(row);
@@ -386,11 +556,13 @@ async function deleteData() {
   smartRemoving = true;
   smartNotice = '';
   const removal = smart.unload();
+  cancelWalkthrough();
   const cleared = clearState();
   state = loadState(null);
   state.smart.size = 'better';
   turn = null;
   lastRequest = null;
+  lastQuick = null;
   editing = null;
   ++requestSequence;
   input.value = '';
@@ -511,6 +683,7 @@ async function startSmart() {
 function renderFeedback() {
   const screen = document.querySelector('#feedback');
   screen.replaceChildren();
+  screenTitle(screen, 'Feedback');
   const form = el('form', undefined, 'feedback-form');
   const label = el('label', 'What should we add or fix?');
   label.htmlFor = 'feedback-input';
@@ -542,9 +715,12 @@ function reference(apa, title) {
 function renderAbout() {
   const screen = document.querySelector('#about');
   screen.replaceChildren();
+  screenTitle(screen, 'About');
+  const copy = el('div', undefined, 'copy-card');
+  screen.append(copy);
   for (const text of ['Silver Lining suggests activities that fit the person you care for.',
     'Everything you enter stays on this device. Smart mode downloads its model once from Hugging Face and jsDelivr.',
-    'Ideas only, not medical advice. AFA Helpline: 866-232-8484.', 'A student prototype for an AP Psychology project.']) screen.append(el('p', text));
+    'Ideas only, not medical advice. AFA Helpline: 866-232-8484.', 'A student prototype for an AP Psychology project.']) copy.append(el('p', text));
   const sources = el('details');
   sources.append(el('summary', 'Sources'));
   const list = el('ul', undefined, 'references');
@@ -563,6 +739,8 @@ function renderRoute() {
   if (sheet.open) sheet.close();
   const requested = location.hash.slice(2);
   route = ['welcome', 'chat', 'saved', 'profile', 'feedback', 'about'].includes(requested) ? requested : state.profile ? 'chat' : 'welcome';
+  if (walkthrough && route !== 'chat') cancelWalkthrough();
+  document.querySelector('.app-header').hidden = route !== 'welcome';
   if (location.hash !== '#/' + route) history.replaceState(null, '', location.pathname + location.search + '#/' + route);
   for (const screen of document.querySelectorAll('.screen')) screen.hidden = screen.id !== route;
   nav.hidden = route === 'welcome';

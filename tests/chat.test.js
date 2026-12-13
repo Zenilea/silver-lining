@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { QUESTIONS, nextQuestion, applyAnswer, QUICK_REQUESTS, introTemplate, isCareQuestion, careReply } from '../js/chat.js';
+import { QUESTIONS, nextQuestion, applyAnswer, QUICK_REQUESTS, introTemplate, isCareQuestion, careReply, sampleWalkthrough } from '../js/chat.js';
 import { SAMPLE_PROFILE } from '../js/taxonomy.js';
 
 test('answering the questions in order builds the sample profile', () => {
@@ -116,4 +116,19 @@ test('question prompts and compact options match the one-turn flow', () => {
   ]);
   assert.deepEqual(QUESTIONS.find((q) => q.id === 'budget').options.map((o) => o.label), ['Things at home', 'Small budget', 'Anything']);
   assert.deepEqual(QUESTIONS.find((q) => q.id === 'minutes').options.map((o) => o.label), ['10 min', '20 min', '30 min', '60 min']);
+});
+
+
+test('sample walkthrough has nine complete, consistently labelled exchanges', () => {
+  const steps = sampleWalkthrough();
+  assert.equal(steps.length, 9);
+  assert.equal(steps[0].question, 'Who are you caring for? A first name is enough.');
+  assert.equal(steps[0].answer, 'Walter');
+  assert.deepEqual(steps.map((step) => step.answer), [
+    'Walter', 'Middle', 'Building maintenance supervisor', 'Gardening and nature, Music',
+    'Tending the vegetable garden', 'Uses a walker or wheelchair', 'Things at home', 'Morning', '30 min',
+  ]);
+  assert.ok(steps.every(({ question, answer }) => question.trim() && answer.trim()));
+  steps[0].answer = 'Changed';
+  assert.equal(sampleWalkthrough()[0].answer, 'Walter');
 });

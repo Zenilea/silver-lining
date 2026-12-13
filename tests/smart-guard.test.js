@@ -124,3 +124,20 @@ test('reply retains every medical and pronoun restriction of the earlier guard',
   assert.equal(validReply('x'.repeat(300), []), 'x'.repeat(300));
   assert.equal(validReply('Try walking.', ['Walk together']), null);
 });
+
+
+test('reply rejects the wrong-person description from real-model review', () => {
+  assert.equal(validReply('It can be frustrating when a child wants to leave.', []), null);
+  assert.equal(validReply('Try these ideas with the patient.', []), null);
+});
+
+for (const word of ['child', 'children', 'kid', 'kids', 'baby', 'toddler', 'infant', 'boy', 'girl',
+  'patient', 'patients', 'senile', 'demented', 'crazy', 'suffer', 'suffers', 'suffering', 'victim']) {
+  test('reply rejects disrespectful or wrong-person word: ' + word, () => {
+    assert.equal(validReply('A moment with ' + word.toUpperCase() + '.', []), null);
+  });
+}
+
+test('reply context restrictions match whole words', () => {
+  assert.equal(validReply('Patiently share music with Walter.', []), 'Patiently share music with Walter.');
+});

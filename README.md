@@ -6,7 +6,7 @@ Live app: https://zenilea.github.io/silver-lining/
 
 A one-turn chat asks about the person you care for, then shows three compact idea rows only when you ask. Tap a row for materials, steps, stage adaptations, safety notes, and the source; like, dismiss, or save it from the detail sheet.
 
-Try the fictional sample person, Walter, with the Welcome button or https://zenilea.github.io/silver-lining/?sample=1. Replacing a different saved profile requires confirmation.
+Try the fictional sample person, Walter, with a step-by-step walkthrough from Welcome or https://zenilea.github.io/silver-lining/?sample=1. Use Next, scroll at the bottom, or Skip; the sample is saved only when the walkthrough finishes or is skipped, and replacing a different saved profile requires confirmation first.
 
 ## Run locally
 
@@ -34,7 +34,7 @@ If PowerShell blocks `npm.ps1`, use `npm.cmd test`. Tests use Node's built-in ru
 
 ## Privacy
 
-Everything entered stays on the device. There are no accounts, analytics, tracking, or network requests carrying user data. The profile, likes, dislikes, saved activities, shown activity ids, typed activity requests, and feedback are saved in this browser's local storage under `silverlining.v1`. Only the current chat turn is displayed; the profile and typed requests persist. Feedback is saved locally and is not sent to the creators.
+Everything entered stays on the device. There are no accounts, analytics, tracking, or network requests carrying user data. The profile, likes, dislikes, saved activities, shown activity ids, typed activity requests, and feedback are saved in this browser's local storage under `silverlining.v1`. The real chat displays only the current turn; the fictional sample walkthrough builds a temporary transcript; the profile and typed requests persist. Feedback is saved locally and is not sent to the creators.
 
 If storage is blocked or full, the app continues in memory and displays a notice. Data may be lost when the page closes. Profile → Delete all my data asks for confirmation and clears the app's storage key. Other websites' or apps' data is not removed. Delete your data after using a shared device.
 

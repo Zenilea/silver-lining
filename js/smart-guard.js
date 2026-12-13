@@ -13,6 +13,7 @@ export function validIntro(text, name, titles = []) {
 }
 
 export function validReply(text, titles = []) {
+  if (typeof text === 'string' && /\b(child|children|kid|kids|baby|toddler|infant|boy|girl|patient|patients|senile|demented|crazy|suffer|suffers|suffering|victim)\b/i.test(text)) return null;
   return safeText(text, titles, 300);
 }
 
