@@ -787,8 +787,8 @@ function renderAbout() {
   const copy = el('div', undefined, 'copy-card');
   screen.append(copy);
   for (const text of ['Silver Lining helps caregivers who have run out of activity ideas find new ones that fit the person they care for.',
-    'Everything you enter stays on this device. Smart mode downloads its model once from Hugging Face, jsDelivr and GitHub.',
-    'Ideas only, not medical advice. AFA Helpline: 866-232-8484.', 'A student prototype for an AP Psychology project.']) copy.append(el('p', text));
+    "Everything you enter is private. Smart mode AI downloads the AI model it's running once from Hugging Face, jsDelivr or GitHub.",
+    'Ideas not advice. AFA Helpline: 866-232-8484.']) copy.append(el('p', text));
   const sources = el('details');
   sources.append(el('summary', 'Sources'));
   const list = el('ul', undefined, 'references');
