@@ -1,13 +1,11 @@
-import { validLabel, validIntro } from './smart-guard.js';
+import { validLabel, validReply } from './smart-guard.js';
 
 export const MODELS = {
-  small: { label: 'Small', mb: 210, f16: 'SmolLM2-360M-Instruct-q4f16_1-MLC', f32: 'SmolLM2-360M-Instruct-q4f32_1-MLC' },
   better: { label: 'Better', mb: 710, f16: 'Llama-3.2-1B-Instruct-q4f16_1-MLC', f32: 'Llama-3.2-1B-Instruct-q4f32_1-MLC' },
 };
 
 let webllm = null;
 let engine = null;
-let loadedSize = null;
 let lifecycle = 0;
 let deleteThrough = 0;
 let activeCall = null;
@@ -37,19 +35,18 @@ async function deleteCached(id) {
   catch { return false; }
 }
 
-export function load(size, onProgress = () => {}) {
+export function load(onProgress = () => {}) {
   if (pendingLoad) return Promise.reject(new Error('The previous model load is still finishing.'));
-  const pending = loadModel(size, onProgress);
+  const pending = loadModel(onProgress);
   pendingLoad = pending;
   const settled = () => { if (pendingLoad === pending) pendingLoad = null; };
   pending.then(settled, settled);
   return pending;
 }
 
-async function loadModel(size, onProgress) {
+async function loadModel(onProgress) {
   const ticket = ++lifecycle;
-  const model = MODELS[size];
-  if (!model) throw new Error('Unknown model size.');
+  const model = MODELS.better;
   const adapter = await globalThis.navigator?.gpu?.requestAdapter();
   if (!adapter) throw new Error('WebGPU is unavailable.');
   if (ticket !== lifecycle) throw new Error('Model loading was canceled.');
@@ -72,7 +69,6 @@ async function loadModel(size, onProgress) {
     });
     if (ticket !== lifecycle) throw new Error('Model loading was canceled.');
     engine = loaded;
-    loadedSize = size;
   } catch (error) {
     try { await loaded?.unload(); } catch { /* Best effort after a failed or canceled warm-up. */ }
     if (ticket === lifecycle || (ticket <= deleteThrough && lifecycle === deleteThrough)) await deleteCached(modelId);
@@ -141,26 +137,28 @@ export function parseRequest(text) {
   });
 }
 
-export function writeIntro(profile, picks) {
-  if (loadedSize !== 'better') return Promise.resolve(null);
-  return infer(async (current) => {
-    const clean = (text) => String(text ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, '').slice(0, 60);
+export function reply(profile, picks, text) {
+  return infer(async (current, expired) => {
+    const clean = (value, limit) => String(value ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, '').slice(0, limit);
     const titles = picks.map(({ activity }) => activity.title);
-    const data = 'Name: ' + clean(profile.name) + '. Past work: ' + clean(profile.occupation.text)
-      + '. Activities: ' + titles.join('; ') + '.';
-    const response = await current.chat.completions.create({
-      messages: [
-        { role: 'system', content: "You write a short, warm note to a family caregiver. Two sentences, under 45 words. Use the person's name. Mention the activities by name. Never use he, she, his, her, or him. No medical claims." },
-        { role: 'user', content: 'Name: Maria. Past work: school cook. Activities: Stir a simple recipe; Fold towels; Music through the day.' },
-        { role: 'assistant', content: 'Here are three ideas for a good moment with Maria. Stirring a simple recipe may feel familiar after years in a school kitchen, and folding towels or playing favorite music can bring comfort too.' },
-        { role: 'user', content: 'Name: James. Past work: farmer. Activities: Tend the houseplants; Look through a photo album; Listen to favorite songs.' },
-        { role: 'assistant', content: 'These ideas were chosen with James in mind. Tending the houseplants connects with a life spent farming, and a photo album or a few favorite songs can offer an easy, pleasant moment together.' },
-        { role: 'user', content: data },
-      ],
-      temperature: 0.2,
-      max_tokens: 80,
-    });
-    return validIntro(response.choices?.[0]?.message?.content, profile.name, titles);
+    const messages = [
+      { role: 'system', content: "You are Silver Lining, a warm helper speaking to a family caregiver. Reply in one or two short sentences. First respond kindly to what the caregiver said, then point to the listed ideas by name. Use the person's name. Never use he, she, his, her, or him. Never give medical advice." },
+      { role: 'user', content: 'Person: Maria. Ideas: Stir and mix together; Fold towels. Caregiver says: she keeps asking for her mother' },
+      { role: 'assistant', content: 'That sounds hard, and Maria may need comfort right now. Stirring a recipe together or folding towels can offer a calm, familiar moment.' },
+      { role: 'user', content: 'Person: James. Ideas: Tend the houseplants; Photo album time. Caregiver says: we are stuck inside all day' },
+      { role: 'assistant', content: 'A long day indoors can feel slow. Tending the houseplants or looking through a photo album could give James something pleasant to do.' },
+      { role: 'user', content: 'Person: Ann. Ideas: Music through the day; Gentle seated stretches. Caregiver says: thank you' },
+      { role: 'assistant', content: "You're welcome. Music or a few gentle stretches are there whenever you and Ann want them." },
+      { role: 'user', content: 'Person: ' + clean(profile.name, 60) + '. Ideas: ' + titles.join('; ')
+        + '. Caregiver says: ' + clean(text, 200) },
+    ];
+    for (const temperature of [0.2, 0.5]) {
+      if (expired()) return null;
+      const response = await current.chat.completions.create({ messages, temperature, max_tokens: 70 });
+      const result = validReply(response.choices?.[0]?.message?.content, titles);
+      if (result) return result;
+    }
+    return null;
   });
 }
 
@@ -173,7 +171,6 @@ export async function unload(removeCached = true) {
   activeCall = null;
   const previous = engine;
   engine = null;
-  loadedSize = null;
   try { await previous?.unload(); } catch { /* Releasing GPU memory is best effort. */ }
   try { await settling; } catch { /* A canceled or failed load still needs cache cleanup. */ }
   if (!removeCached) return true;

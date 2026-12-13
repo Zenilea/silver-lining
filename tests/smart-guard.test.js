@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validNeeds, validIntro, validLabel } from '../js/smart-guard.js';
+import { validNeeds, validIntro, validLabel, validReply } from '../js/smart-guard.js';
 
 test('validNeeds accepts only an object containing known needs', () => {
   assert.deepEqual(validNeeds({ needs: ['calm', 'indoor'] }), ['calm', 'indoor']);
@@ -89,4 +89,38 @@ for (const word of ['walk', 'walking', 'outside', 'outdoors', 'drive', 'driving'
 test('picked-title allowance uses whole words', () => {
   assert.equal(validIntro('Walter may enjoy walking.', 'Walter', ['Walk together']), null);
   assert.equal(validIntro('Walter may enjoy a walkway.', 'Walter', []), 'Walter may enjoy a walkway.');
+});
+
+
+test('validReply accepts and trims a short caregiver reply', () => {
+  assert.equal(validReply('  That sounds hard. Try a familiar moment with Walter.  ', []), 'That sounds hard. Try a familiar moment with Walter.');
+});
+
+test('validReply rejects empty, long and non-string responses', () => {
+  for (const text of ['', ' ', 'x'.repeat(301), null, 42]) assert.equal(validReply(text, []), null);
+});
+
+for (const text of ['<b>hello</b>', 'hello >', 'http://example.com', 'www.example.com',
+  'Improve memory.', 'Brain healing.', 'She may enjoy this.', 'Their favorite music.']) {
+  test('validReply rejects unsafe reply: ' + text, () => assert.equal(validReply(text, []), null));
+}
+
+for (const word of ['walk', 'walking', 'outside', 'outdoors', 'drive', 'driving', 'stairs', 'cook', 'cooking', 'stove', 'knife', 'tool', 'tools']) {
+  test('validReply limits ' + word + ' to picked titles', () => {
+    assert.equal(validReply('Try ' + word + '.', []), null);
+    assert.equal(validReply('Try ' + word + '.', ['An idea about ' + word.toUpperCase()]), 'Try ' + word + '.');
+  });
+}
+
+
+test('reply retains every medical and pronoun restriction of the earlier guard', () => {
+  for (const word of ['cure', 'slow', 'prevent', 'reverse', 'treat', 'medical', 'dose', 'diagnosis',
+    'improvement', 'memory', 'memories', 'brain', 'healing', 'therapy-like', 'symptoms', 'sharp',
+    'disease', 'dementia', 'Alzheimer', 'cognitive', 'decline', 'he', 'she', 'his', 'her', 'him',
+    'hers', 'himself', 'herself', 'they', 'them', 'their', 'theirs', 'themselves']) {
+    assert.equal(validReply('Walter and ' + word.toUpperCase() + '.', []), null, word);
+  }
+  assert.equal(validReply('Heather may enjoy music together.', []), 'Heather may enjoy music together.');
+  assert.equal(validReply('x'.repeat(300), []), 'x'.repeat(300));
+  assert.equal(validReply('Try walking.', ['Walk together']), null);
 });

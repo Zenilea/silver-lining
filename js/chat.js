@@ -4,24 +4,24 @@ import { occupationGroup } from './engine.js';
 const options = (pairs) => pairs.map(([id, label, description]) => ({ id, label, description }));
 
 export const QUESTIONS = [
-  { id: 'name', kind: 'text', prompt: () => 'What first name or nickname should we use?' },
-  { id: 'stage', kind: 'single', prompt: (p) => `What stage best describes ${p.name}'s needs? It is okay to be unsure.`,
+  { id: 'name', kind: 'text', prompt: () => 'Who are you caring for? A first name is enough.' },
+  { id: 'stage', kind: 'single', prompt: (p) => `Which stage fits ${p.name}?`,
     options: options([
-      ['early', 'Early', 'Often independent, with some support for daily tasks.'],
-      ['middle', 'Middle', 'More help with daily routines and communication.'],
-      ['late', 'Late', 'Extensive support; focus on comfort and connection.'],
-      ['unsure', 'Not sure', 'We will use gentle, middle-stage ideas to begin.'],
+      ['early', 'Early', 'Mostly independent'],
+      ['middle', 'Middle', 'Needs daily help'],
+      ['late', 'Late', 'Needs full support'],
+      ['unsure', 'Not sure'],
     ]) },
-  { id: 'occupation', kind: 'single', prompt: (p) => `What kind of work did ${p.name} do? Tap a group or type a job.`, options: OCCUPATIONS },
-  { id: 'interests', kind: 'multi', prompt: (p) => `What has ${p.name} enjoyed? Choose any that fit, then tap Continue.`, options: CATEGORIES },
-  { id: 'favorite', kind: 'text', optional: true, prompt: (p) => `What is one activity ${p.name} especially loved before Alzheimer's? You can skip this.` },
-  { id: 'limits', kind: 'multi', prompt: (p) => `What should we keep in mind for ${p.name}? Choose any that fit.`, options: LIMITS },
-  { id: 'budget', kind: 'single', prompt: () => 'What materials and budget work best?',
-    options: options([['home', 'Things we already have'], ['small', 'A small budget'], ['any', 'Anything']]) },
-  { id: 'timeOfDay', kind: 'single', prompt: (p) => `What time of day is usually best for ${p.name}?`,
+  { id: 'occupation', kind: 'single', prompt: (p) => `What work did ${p.name} do?`, options: OCCUPATIONS },
+  { id: 'interests', kind: 'multi', prompt: (p) => `What does ${p.name} enjoy?`, options: CATEGORIES },
+  { id: 'favorite', kind: 'text', optional: true, prompt: (p) => `One thing ${p.name} loved doing?` },
+  { id: 'limits', kind: 'multi', prompt: (p) => `Anything to keep in mind?`, options: LIMITS },
+  { id: 'budget', kind: 'single', prompt: () => 'What can we use?',
+    options: options([['home', 'Things at home'], ['small', 'Small budget'], ['any', 'Anything']]) },
+  { id: 'timeOfDay', kind: 'single', prompt: (p) => `Best time of day?`,
     options: TIMES.map((id) => ({ id, label: id === 'any' ? 'Any time' : id[0].toUpperCase() + id.slice(1) })) },
-  { id: 'minutes', kind: 'single', prompt: () => 'How long would you like an activity to last?',
-    options: MINUTES.map((id) => ({ id, label: `About ${id} minutes` })) },
+  { id: 'minutes', kind: 'single', prompt: () => 'How long?',
+    options: MINUTES.map((id) => ({ id, label: `${id} min` })) },
 ];
 
 function answerValue(question, value) {
@@ -57,28 +57,28 @@ export function applyAnswer(profile, questionId, value) {
 
 export const QUICK_REQUESTS = [
   { id: 'today', label: 'Ideas for today', needs: [] },
-  { id: 'short', label: 'We have 10 minutes', needs: ['short'] },
-  { id: 'restless', label: 'Feeling restless', needs: ['restless'] },
-  { id: 'outdoor', label: 'Something outdoors', needs: ['outdoor'] },
-  { id: 'calm', label: 'Something calming', needs: ['calm'] },
-  { id: 'different', label: 'Show me different ones', needs: [] },
+  { id: 'short', label: '10 minutes', needs: ['short'] },
+  { id: 'restless', label: 'Restless', needs: ['restless'] },
+  { id: 'outdoor', label: 'Outdoors', needs: ['outdoor'] },
+  { id: 'calm', label: 'Calming', needs: ['calm'] },
+  { id: 'different', label: 'More ideas', needs: [] },
 ];
 
 export function introTemplate(profile, picks, relaxed = [], needs = [], mention = '') {
-  const count = picks.length;
-  const qualities = [needs.includes('short') ? 'quick' : '', needs.includes('calm') ? 'calming' : ''].filter(Boolean);
-  const ideas = count + (qualities.length ? ' ' + qualities.join(' and ') : '') + (count === 1 ? ' idea' : ' ideas');
-  let context = 'for ' + profile.name;
-  if (needs.includes('restless')) {
-    context = 'for when ' + profile.name + ' seems restless';
-    if (needs.includes('indoor')) context += ', while staying in';
-    else if (needs.includes('outdoor')) context += ', with time outside';
-  } else if (needs.includes('indoor') && needs.includes('outdoor')) context = 'for time inside or outside with ' + profile.name;
-  else if (needs.includes('indoor')) context = 'for staying in with ' + profile.name;
-  else if (needs.includes('outdoor')) context = 'for time outside with ' + profile.name;
-  else if (!needs.length) context = mention ? 'for ' + profile.name + ', starting with what you mentioned' : 'for a good moment with ' + profile.name;
-  const opening = count ? 'Here ' + (count === 1 ? 'is ' : 'are ') + ideas + ' ' + context + '.'
-    : "Let's find another good moment with " + profile.name + '.';
-  const preferences = { timeOfDay: 'time of day preference', minutes: 'time limit', budget: 'budget preference', needs: 'indoor or outdoor preference' };
-  return [opening, ...relaxed.map((key) => 'I loosened the ' + (preferences[key] ?? 'activity preference') + ' to find enough ideas.')].join(' ');
+  const qualities = [needs.includes('short') ? 'quick' : '',
+    needs.includes('indoor') ? 'indoor' : needs.includes('outdoor') ? 'outdoor' : '',
+    needs.includes('calm') ? 'calming' : ''].filter(Boolean);
+  const ideas = picks.length + (qualities.length ? ' ' + qualities.join(' ') : '') + (picks.length === 1 ? ' idea' : ' ideas');
+  const context = needs.includes('restless') ? 'for when ' + profile.name + ' is restless' : 'for ' + profile.name;
+  return ideas + ' ' + context + (!needs.length && mention ? ', starting with "' + mention + '"' : '') + '.';
+}
+
+export function isCareQuestion(text) {
+  return typeof text === 'string' && /\b(cure|cured|medicine|medication|medications|pill|pills|dose|dosage|doctor|diagnos\w*|symptom\w*|treatment|prescri\w*|hospital|emergency|911)\b/i.test(text);
+}
+
+export function careReply(text) {
+  if (!isCareQuestion(text)) return null;
+  return (/\b(911|emergency)\b/i.test(text) ? 'If this is an emergency, call 911. ' : '')
+    + 'I can only help with activity ideas. For care questions, call the AFA Helpline: 866-232-8484.';
 }

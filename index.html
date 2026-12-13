@@ -30,21 +30,22 @@
     <main id="main">
       <section id="welcome" class="screen welcome" aria-labelledby="welcome-title"></section>
       <section id="chat" class="screen chat-screen" aria-label="Guided activity chat" hidden>
-        <p id="chat-progress" class="sr-only"></p>
-        <div id="chat-log" class="chat-log" role="log" aria-label="Conversation" aria-live="polite" aria-relevant="additions text" tabindex="0"></div>
+        <p id="chat-progress" class="question-counter" hidden></p>
+        <div id="chat-log" class="chat-log" aria-label="Current turn" tabindex="0"></div>
         <div class="chat-dock">
           <div id="chat-options" class="chat-options" aria-label="Answer options"></div>
+          <span id="smart-chat-pill" class="smart-pill" hidden>Smart mode on</span>
           <form id="chat-form" class="composer">
             <label for="chat-input" class="sr-only">Your answer or activity request</label>
-            <input id="chat-input" name="message" type="text" placeholder="Type a message…" autocomplete="off" maxlength="2000">
+            <input id="chat-input" name="message" type="text" placeholder="Type or tap an option" autocomplete="off" maxlength="2000">
             <button type="submit" class="send-button" aria-label="Send message">&#8593;</button>
           </form>
         </div>
       </section>
-      <section id="saved" class="screen content-screen" aria-labelledby="saved-title" hidden></section>
-      <section id="profile" class="screen content-screen" aria-labelledby="profile-title" hidden></section>
-      <section id="feedback" class="screen content-screen" aria-labelledby="feedback-title" hidden></section>
-      <section id="about" class="screen content-screen" aria-labelledby="about-title" hidden></section>
+      <section id="saved" class="screen content-screen" aria-label="Saved" hidden></section>
+      <section id="profile" class="screen content-screen" aria-label="Profile" hidden></section>
+      <section id="feedback" class="screen content-screen" aria-label="Feedback" hidden></section>
+      <section id="about" class="screen content-screen" aria-label="About" hidden></section>
     </main>
     <nav class="bottom-nav" aria-label="Main navigation">
       <a href="#/chat"><span aria-hidden="true">&#9729;</span>Chat</a>
@@ -54,6 +55,7 @@
       <a href="#/about"><span aria-hidden="true">&#9432;</span>About</a>
     </nav>
   </div>
+  <dialog id="idea-sheet" class="idea-sheet" aria-labelledby="idea-sheet-title"></dialog>
   <noscript><p class="noscript">Please enable JavaScript to use Silver Lining. Your answers stay on this device.</p></noscript>
 </body>
 </html>

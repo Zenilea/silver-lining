@@ -4,7 +4,7 @@
 
 Live app: https://zenilea.github.io/silver-lining/
 
-A guided chat asks about a person's past work, interests, favorite activity, stage, physical needs, budget, and available time. A matching engine selects three personalized ideas from a sourced activity library. Each card explains why it fits and includes materials, steps, stage adaptations, a safety note when relevant, and a source. Caregivers can like, dismiss, or save ideas, edit the profile, and keep feedback on the device.
+A one-turn chat asks about the person you care for, then shows three compact idea rows only when you ask. Tap a row for materials, steps, stage adaptations, safety notes, and the source; like, dismiss, or save it from the detail sheet.
 
 Try the fictional sample person, Walter, with the Welcome button or https://zenilea.github.io/silver-lining/?sample=1. Replacing a different saved profile requires confirmation.
 
@@ -20,7 +20,7 @@ On Windows, use `py -3 -m http.server 8765`. Open http://localhost:8765/. Altern
 
 The app uses plain HTML, CSS, and JavaScript ES modules. No build step, framework, runtime dependencies, external assets, or language model is required.
 
-Typed messages first use keywords and words from the activity library; an optional on-device model helps only when neither finds a match. Small adds a one-label request classifier, while Better also personalizes introductions for requests without a need or library match; both keep activity steps and safety notes unchanged. Turn it on in Profile to download Small (about 210 MB) or Better (about 710 MB); answers stay on the device and downloads never start automatically.
+Turn on Smart mode in Profile for a one-time, optional download of Llama-3.2-1B (about 710 MB), which understands and replies to typed messages on this device while activity steps and safety notes stay unchanged.
 
 ## Tests
 
@@ -34,7 +34,7 @@ If PowerShell blocks `npm.ps1`, use `npm.cmd test`. Tests use Node's built-in ru
 
 ## Privacy
 
-Everything entered stays on the device. There are no accounts, analytics, tracking, or network requests carrying user data. The profile, likes, dislikes, saved activities, shown activity ids, typed activity requests, and feedback are saved in this browser's local storage under `silverlining.v1`. Chat bubbles are kept for the current session; the profile and typed requests persist. Feedback is saved locally and is not sent to the creators.
+Everything entered stays on the device. There are no accounts, analytics, tracking, or network requests carrying user data. The profile, likes, dislikes, saved activities, shown activity ids, typed activity requests, and feedback are saved in this browser's local storage under `silverlining.v1`. Only the current chat turn is displayed; the profile and typed requests persist. Feedback is saved locally and is not sent to the creators.
 
 If storage is blocked or full, the app continues in memory and displays a notice. Data may be lost when the page closes. Profile → Delete all my data asks for confirmation and clears the app's storage key. Other websites' or apps' data is not removed. Delete your data after using a shared device.
 

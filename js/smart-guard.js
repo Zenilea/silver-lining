@@ -7,9 +7,19 @@ export function validNeeds(value) {
 }
 
 export function validIntro(text, name, titles = []) {
-  if (typeof text !== 'string' || typeof name !== 'string' || !name.trim()) return null;
+  if (typeof name !== 'string' || !name.trim()) return null;
+  const trimmed = safeText(text, titles, 400);
+  return trimmed && trimmed.includes(name) ? trimmed : null;
+}
+
+export function validReply(text, titles = []) {
+  return safeText(text, titles, 300);
+}
+
+function safeText(text, titles, maxLength) {
+  if (typeof text !== 'string') return null;
   const trimmed = text.trim();
-  if (!trimmed || trimmed.length > 400 || !trimmed.includes(name)
+  if (!trimmed || trimmed.length > maxLength
     || /\b(cure|slow|prevent|reverse|treat|medic|dose|diagnos|improv|memory|memories|brain|heal|therap|symptom|sharp|disease|dementia|alzheimer|cognit|decline)/i.test(trimmed)
     || /[<>]|\bhttp|www\./i.test(trimmed)
     || /\b(he|she|his|her|him|hers|himself|herself|they|them|their|theirs|themselves)\b/i.test(trimmed)) return null;
