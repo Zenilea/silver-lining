@@ -12,9 +12,10 @@ export function validIntro(text, name, titles = []) {
   return trimmed && trimmed.includes(name) ? trimmed : null;
 }
 
-export function validReply(text, titles = []) {
-  if (typeof text === 'string' && /\b(child|children|kid|kids|baby|toddler|infant|boy|girl|patient|patients|senile|demented|crazy|suffer|suffers|suffering|victim)\b/i.test(text)) return null;
-  return safeText(text, titles, 300);
+export function validReply(text, name, titles = []) {
+  if (typeof text === 'string' && /\b(child|children|kid|kids|baby|toddler|infant|boy|girl|patient|patients|senile|demented|crazy|suffer|suffers|suffering|victim|poor|sweet|sweetie|sweetheart|honey|dear|dearie|little|cute|dad|daddy|mom|mommy|mother|father|husband|wife|grandma|grandpa|grandmother|grandfather|doctor|pill|pills|drug|drugs|reduce|reduces|lower|lowers|relieve|relieves|agitation|stress|Maria|James|Ann)\b/i.test(text)) return null;
+  const trimmed = safeText(text, titles, 300);
+  return trimmed && typeof name === 'string' && name.trim() && trimmed.includes(name) ? trimmed : null;
 }
 
 function safeText(text, titles, maxLength) {

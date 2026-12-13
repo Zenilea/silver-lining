@@ -17,7 +17,7 @@
   --violet: #6c5ce7;
   --violet-text: #5b4bdb;
   --surface: #f7f7f9;
-  --line: #b8b8c4;
+  --line: #8a8a99;
   --phone-scale: 1;
 }
 * { box-sizing: border-box; }
@@ -71,7 +71,7 @@ main { display: flex; flex: 1; min-height: 0; }
 .privacy-line, .disclaimer { color: var(--muted); font-size: 14px; margin: 0; }
 .text-button { background: transparent; border: 0; color: var(--muted); }
 .bottom-nav { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(5, 1fr); flex-shrink: 0; padding: 10px 15px max(15px, env(safe-area-inset-bottom)); gap: 3px; background: var(--surface); }
-.bottom-nav a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; color: var(--muted); text-decoration: none; border-radius: 16px; font-size: 12px; line-height: 1.2; }
+.bottom-nav a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; color: var(--muted); text-decoration: none; border-radius: 16px; font-size: 14px; line-height: 1.2; }
 .bottom-nav a .line-icon { width: 23px; height: 23px; }
 .bottom-nav a[aria-current="page"] { color: var(--violet-text); }
 .chat-screen { display: flex; flex-direction: column; }

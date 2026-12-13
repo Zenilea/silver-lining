@@ -155,7 +155,7 @@ export function reply(profile, picks, text) {
     for (const temperature of [0.2, 0.5]) {
       if (expired()) return null;
       const response = await current.chat.completions.create({ messages, temperature, max_tokens: 70 });
-      const result = validReply(response.choices?.[0]?.message?.content, titles);
+      const result = validReply(response.choices?.[0]?.message?.content, profile.name, titles);
       if (result) return result;
     }
     return null;

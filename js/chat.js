@@ -1,5 +1,5 @@
 import { CATEGORIES, OCCUPATIONS, LIMITS, TIMES, MINUTES, SAMPLE_PROFILE } from './taxonomy.js';
-import { occupationGroup } from './engine.js';
+import { occupationGroup, suggest } from './engine.js';
 
 const options = (pairs) => pairs.map(([id, label, description]) => ({ id, label, description }));
 
@@ -74,13 +74,27 @@ export function introTemplate(profile, picks, relaxed = [], needs = [], mention 
 }
 
 export function isCareQuestion(text) {
-  return typeof text === 'string' && /\b(cure|cured|medicine|medication|medications|pill|pills|dose|dosage|doctor|diagnos\w*|symptom\w*|treatment|prescri\w*|hospital|emergency|911)\b/i.test(text);
+  return typeof text === 'string' && /\b(cure|cured|medicine|medication|medications|pill|pills|dose|dosage|diagnos\w*|symptom\w*|treatment|prescri\w*)\b/i.test(text);
 }
 
 export function careReply(text) {
-  if (!isCareQuestion(text)) return null;
-  return (/\b(911|emergency)\b/i.test(text) ? 'If this is an emergency, call 911. ' : '')
-    + 'I can only help with activity ideas. For care questions, call the AFA Helpline: 866-232-8484.';
+  if (typeof text !== 'string') return null;
+  const normalized = text.replace(/\u2019/g, "'");
+  if (/\b(fell|fallen|has fallen|falling down|chok\w*|not breathing|can't breathe|cannot breathe|trouble breathing|chest pain|seizure\w*|unconscious|unresponsive|bleed\w*|overdos\w*|stroke|heart attack|collapsed|passed out|wander(ed|ing|s)? (off|away)|is missing|went missing|gone missing|can't find (him|her|them|mom|dad|my \w+)|ran away|got out of the house|hit me|hits me|hitting me|attacked me|violent|hurt (himself|herself|themselves|themself)|emergency|911)\b/i.test(normalized)) {
+    return 'If someone is hurt or in danger, call 911 now. For caregiver support, call the AFA Helpline: 866-232-8484.';
+  }
+  if (/\b(give up|giving up|can't do this|cannot do this|can't go on|cannot go on|can't take it|cannot take it|end it all|end my life|kill|suicid\w*|hurt myself|harm myself|want to die|no reason to live|hopeless)\b/i.test(normalized)) {
+    return 'You are not alone. If you are in crisis, call or text 988. For caregiver support, call the AFA Helpline: 866-232-8484.';
+  }
+  return isCareQuestion(normalized) ? 'I can only help with activity ideas. For care questions, call the AFA Helpline: 866-232-8484.' : null;
+}
+
+export function nextBatch(profile, request, feedback, shown, activities) {
+  const baseline = suggest(profile, { ...request, exclude: [] }, feedback, activities);
+  const excluded = suggest(profile, { ...request, exclude: shown }, feedback, activities);
+  const cycle = excluded.exhausted || excluded.relaxed.length > baseline.relaxed.length;
+  const result = cycle ? baseline : excluded;
+  return { result, shown: [...new Set([...(cycle ? [] : shown), ...result.picks.map(({ activity }) => activity.id)])] };
 }
 
 export function answerLabel(question, value) {

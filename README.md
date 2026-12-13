@@ -34,6 +34,8 @@ If PowerShell blocks `npm.ps1`, use `npm.cmd test`. Tests use Node's built-in ru
 
 ## Privacy
 
+Smart mode downloads its model once from Hugging Face, jsDelivr and GitHub.
+
 Everything entered stays on the device. There are no accounts, analytics, tracking, or network requests carrying user data. The profile, likes, dislikes, saved activities, shown activity ids, typed activity requests, and feedback are saved in this browser's local storage under `silverlining.v1`. The real chat displays only the current turn; the fictional sample walkthrough builds a temporary transcript; the profile and typed requests persist. Feedback is saved locally and is not sent to the creators.
 
 If storage is blocked or full, the app continues in memory and displays a notice. Data may be lost when the page closes. Profile → Delete all my data asks for confirmation and clears the app's storage key. Other websites' or apps' data is not removed. Delete your data after using a shared device.

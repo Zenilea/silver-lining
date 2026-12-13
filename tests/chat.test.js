@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { QUESTIONS, nextQuestion, applyAnswer, QUICK_REQUESTS, introTemplate, isCareQuestion, careReply, sampleWalkthrough } from '../js/chat.js';
+import { QUESTIONS, nextQuestion, applyAnswer, QUICK_REQUESTS, introTemplate, isCareQuestion, careReply, sampleWalkthrough, nextBatch } from '../js/chat.js';
 import { SAMPLE_PROFILE } from '../js/taxonomy.js';
+import { ACTIVITIES } from '../js/activities.js';
+import { suggest } from '../js/engine.js';
 
 test('answering the questions in order builds the sample profile', () => {
   let profile = null;
@@ -88,7 +90,7 @@ test('setting and restless combine in a short intro', () => {
 });
 
 for (const text of ['cure', 'cured', 'medicine', 'medication', 'medications', 'pill', 'pills', 'dose', 'dosage',
-  'doctor', 'diagnosis', 'diagnosed', 'symptom', 'symptoms', 'treatment', 'prescription', 'prescribe', 'hospital', 'emergency', '911']) {
+  'diagnosis', 'diagnosed', 'symptom', 'symptoms', 'treatment', 'prescription', 'prescribe']) {
   test('care question boundary: ' + text, () => assert.equal(isCareQuestion('What about ' + text + '?'), true));
 }
 
@@ -96,14 +98,40 @@ test('care detection uses whole words and does not block activity requests', () 
   for (const text of ['doctorate', 'pillow', 'baking pies', 'he keeps asking to go home', '', null]) assert.equal(isCareQuestion(text), false);
 });
 
-test('care replies give only the helpline and the exact emergency prefix', () => {
-  const base = 'I can only help with activity ideas. For care questions, call the AFA Helpline: 866-232-8484.';
-  assert.equal(careReply('what medicine helps'), base);
-  assert.equal(careReply('This is an emergency'), 'If this is an emergency, call 911. ' + base);
-  assert.equal(careReply('Call 911'), 'If this is an emergency, call 911. ' + base);
-  assert.equal(careReply('baking'), null);
-});
+const dangerReply = 'If someone is hurt or in danger, call 911 now. For caregiver support, call the AFA Helpline: 866-232-8484.';
+const crisisReply = 'You are not alone. If you are in crisis, call or text 988. For caregiver support, call the AFA Helpline: 866-232-8484.';
+const medicalReply = 'I can only help with activity ideas. For care questions, call the AFA Helpline: 866-232-8484.';
 
+for (const phrase of ['he fell', 'fallen', 'has fallen', 'falling down', 'she is choking', 'choked', 'chokes',
+  'he is not breathing', "can't breathe", 'cannot breathe', 'trouble breathing', 'chest pain', 'she is having a seizure',
+  'seizures', 'unconscious', 'unresponsive', 'bleeding', 'overdose', 'overdosed', 'stroke', 'heart attack', 'collapsed', 'passed out',
+  'wander off', 'wandered off', 'wandering away', 'wanders off', 'is missing', 'went missing', 'gone missing',
+  "can't find him", "can't find her", "can't find them", "can't find mom", "can't find dad", "can't find my sister",
+  'ran away', 'got out of the house', 'he hit me', 'hits me', 'hitting me', 'attacked me', 'violent',
+  'hurt himself', 'hurt herself', 'hurt themselves', 'hurt themself', 'emergency', '911', 'he fell in love with jazz']) {
+  test('danger response: ' + phrase, () => assert.equal(careReply(phrase.toUpperCase()), dangerReply));
+}
+for (const phrase of ['I want to give up', 'giving up', 'I cannot do this anymore', "can't do this", "can't go on", 'cannot go on',
+  "can't take it", 'cannot take it', 'end it all', 'end my life', 'kill', 'suicidal', 'suicide', 'hurt myself', 'harm myself',
+  'want to die', 'no reason to live', 'hopeless']) {
+  test('caregiver crisis response: ' + phrase, () => assert.equal(careReply(phrase.toUpperCase()), crisisReply));
+}
+test('danger wins over crisis, and crisis wins over medication questions', () => {
+  assert.equal(careReply('he fell and I want to give up'), dangerReply);
+  assert.equal(careReply('I am hopeless about his medicine'), crisisReply);
+  assert.equal(careReply('what medicine helps'), medicalReply);
+});
+test('ordinary requests and past occupations do not trigger any safety response', () => {
+  for (const text of ['she lost interest in puzzles', 'we love the fall leaves', 'a short walk',
+    'he was a doctor, any ideas?', 'she worked at a hospital', 'mom seems bored', 'doctorate', 'pillow', '', null, 42]) {
+    assert.equal(careReply(text), null, String(text));
+    assert.equal(isCareQuestion(text), false, String(text));
+  }
+});
+test('safety phrases accept typographic apostrophes', () => {
+  assert.equal(careReply('can\u2019t breathe'), dangerReply);
+  assert.equal(careReply('I can\u2019t do this anymore'), crisisReply);
+});
 
 test('question prompts and compact options match the one-turn flow', () => {
   assert.deepEqual(QUESTIONS.map((q) => q.prompt(SAMPLE_PROFILE)), [
@@ -131,4 +159,54 @@ test('sample walkthrough has nine complete, consistently labelled exchanges', ()
   assert.ok(steps.every(({ question, answer }) => question.trim() && answer.trim()));
   steps[0].answer = 'Changed';
   assert.equal(sampleWalkthrough()[0].answer, 'Walter');
+});
+
+
+const emptyFeedback = { liked: [], disliked: [], saved: [] };
+test('five outdoor batches preserve the baseline setting preference', () => {
+  const profile = { ...SAMPLE_PROFILE, limits: [] };
+  let shown = [];
+  for (let index = 0; index < 5; index++) {
+    const batch = nextBatch(profile, { needs: ['outdoor'] }, emptyFeedback, shown, ACTIVITIES);
+    assert.equal(batch.result.picks.length, 3);
+    assert.ok(batch.result.picks.every(({ activity }) => ['outdoor', 'either'].includes(activity.setting)));
+    shown = batch.shown;
+  }
+});
+test('cycling never brings back disliked ideas', () => {
+  const feedback = { ...emptyFeedback, disliked: ['sit-in-the-garden', 'fix-a-loose-screw'] };
+  let shown = [];
+  for (let index = 0; index < 15; index++) {
+    const batch = nextBatch(SAMPLE_PROFILE, { needs: [] }, feedback, shown, ACTIVITIES);
+    assert.ok(batch.result.picks.every(({ activity }) => !feedback.disliked.includes(activity.id)));
+    shown = batch.shown;
+  }
+});
+test('four ordinary batches produce twelve distinct picks', () => {
+  let shown = [];
+  const ids = [];
+  for (let index = 0; index < 4; index++) {
+    const batch = nextBatch(SAMPLE_PROFILE, { needs: [] }, emptyFeedback, shown, ACTIVITIES);
+    ids.push(...batch.result.picks.map(({ activity }) => activity.id));
+    shown = batch.shown;
+  }
+  assert.equal(ids.length, 12);
+  assert.equal(new Set(ids).size, 12);
+});
+test('exhaustion restarts from baseline without mutating the inputs', () => {
+  const shown = Object.freeze(ACTIVITIES.map(({ id }) => id));
+  const profile = { ...SAMPLE_PROFILE, limits: [] };
+  const request = Object.freeze({ needs: ['outdoor'] });
+  const expected = suggest(profile, { needs: ['outdoor'], exclude: [] }, emptyFeedback, ACTIVITIES);
+  const batch = nextBatch(profile, request, emptyFeedback, shown, ACTIVITIES);
+  assert.deepEqual(batch.result, expected);
+  assert.deepEqual(batch.shown, expected.picks.map(({ activity }) => activity.id));
+  assert.equal(shown.length, ACTIVITIES.length);
+});
+test('a baseline relaxation remains allowed when the library cannot fit the setting', () => {
+  const indoor = ACTIVITIES.filter(({ setting }) => setting === 'indoor');
+  const request = { needs: ['outdoor'] };
+  const expected = suggest(SAMPLE_PROFILE, { ...request, exclude: [] }, emptyFeedback, indoor);
+  assert.ok(expected.relaxed.includes('needs'));
+  assert.deepEqual(nextBatch(SAMPLE_PROFILE, request, emptyFeedback, [], indoor).result, expected);
 });

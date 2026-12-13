@@ -1,8 +1,8 @@
 import { SAMPLE_PROFILE } from './taxonomy.js';
 import { ACTIVITIES } from './activities.js';
 import { SOURCES } from './sources.js';
-import { suggest, parseNeeds, textMatches } from './engine.js';
-import { QUESTIONS, QUICK_REQUESTS, nextQuestion, applyAnswer, introTemplate, careReply, answerLabel, sampleWalkthrough } from './chat.js';
+import { parseNeeds, textMatches } from './engine.js';
+import { QUESTIONS, QUICK_REQUESTS, nextQuestion, applyAnswer, introTemplate, careReply, answerLabel, sampleWalkthrough, nextBatch } from './chat.js';
 import { loadState, saveState, clearState } from './storage.js';
 import * as smart from './smart.js';
 
@@ -139,6 +139,7 @@ function renderChat() {
   const heading = el('div', undefined, 'chat-heading');
   const title = el('h1', question ? question.prompt(state.profile ?? {}) : 'Ideas for ' + state.profile.name);
   title.id = 'chat-title';
+  title.tabIndex = -1;
   progress.hidden = false;
   progress.textContent = question ? (QUESTIONS.indexOf(question) + 1) + ' of ' + QUESTIONS.length
     : new Date().toLocaleDateString(undefined, { month: 'long', day: 'numeric' });
@@ -231,17 +232,20 @@ async function requestIdeas(request, typedText) {
   const sequence = ++requestSequence;
   const profile = structuredClone(state.profile);
   const typed = typedText !== undefined;
-  if (!typed && request.id !== 'different') lastQuick = request.id;
+  if (typed) lastQuick = null;
+  else if (request.id !== 'different') lastQuick = request.id;
   const previous = request.id === 'different' ? lastRequest : null;
   const text = typed ? typedText : previous?.text ?? '';
-  let needs = typed ? parseNeeds(text) : [...(previous?.needs ?? request.needs)];
-  const mentioned = textMatches(text, ACTIVITIES);
   turn = { user: typed ? text : undefined, assistant: '', picks: [] };
   if (typed) {
     state.requests.push({ text, date: new Date().toISOString() });
     persist();
     const care = careReply(text);
     if (care) { turn.assistant = care; renderChat(); return; }
+  }
+  let needs = typed ? parseNeeds(text) : [...(previous?.needs ?? request.needs)];
+  const mentioned = textMatches(text, ACTIVITIES);
+  if (typed) {
     if (!needs.length && !mentioned && !(smartReady && state.smart.on)) {
       turn.assistant = "I didn't catch that. Tap an option, or turn on Smart mode in Profile to chat in your own words.";
       renderChat();
@@ -258,22 +262,25 @@ async function requestIdeas(request, typedText) {
     }
   }
   const modelReply = typed && smartReady && state.smart.on;
-  let result = suggest(profile, { text, needs, exclude: state.shown }, state.feedback, ACTIVITIES);
-  const cycled = result.exhausted;
-  if (cycled) {
-    result = suggest(profile, { text, needs, exclude: [] }, state.feedback, ACTIVITIES);
-  }
-  const mention = mentioned ? result.picks.map(({ reasons }) => reasons[0]?.match(/because you mentioned "([^"]+)"\.$/)?.[1]).find(Boolean) ?? '' : '';
+  let batch = nextBatch(profile, { text, needs }, state.feedback, state.shown, ACTIVITIES);
+  let result = batch.result;
   let reply = null;
   if (modelReply && result.picks.length) reply = await smart.reply(profile, result.picks, text).catch(() => null);
   if (sequence !== requestSequence) return;
   if (!smartReady || !state.smart.on) reply = null;
+  // A Saved dismissal can happen while the model is replying in another screen.
+  if (result.picks.some(({ activity }) => state.feedback.disliked.includes(activity.id))) {
+    batch = nextBatch(profile, { text, needs }, state.feedback, state.shown, ACTIVITIES);
+    result = batch.result;
+    reply = null;
+  }
+  const mention = mentioned ? result.picks.map(({ reasons }) => reasons[0]?.match(/because you mentioned "([^"]+)"\.$/)?.[1]).find(Boolean) ?? '' : '';
+  const introNeeds = result.relaxed.includes('needs') ? needs.filter((need) => need !== 'outdoor' && need !== 'indoor') : needs;
   lastRequest = { needs: [...needs], text };
-  if (cycled) state.shown = [];
-  state.shown = [...new Set([...state.shown, ...result.picks.map(({ activity }) => activity.id)])];
+  state.shown = batch.shown;
   persist();
-  turn = { user: typed ? text : undefined, assistant: reply ?? introTemplate(profile, result.picks, [], needs, mention),
-    smart: Boolean(reply), picks: result.picks, needs, mention };
+  turn = { user: typed ? text : undefined, assistant: reply ?? introTemplate(profile, result.picks, [], introNeeds, mention),
+    smart: Boolean(reply), picks: result.picks, needs: introNeeds, mention };
   renderChat();
 }
 
@@ -384,14 +391,16 @@ function renderSheet() {
   }, 'like-button');
   like.setAttribute('aria-pressed', String(liked));
   actions.append(like, button('Not for us', () => {
-    ++requestSequence;
     if (!state.feedback.disliked.includes(activity.id)) state.feedback.disliked.push(activity.id);
     state.feedback.liked = state.feedback.liked.filter((id) => id !== activity.id);
     state.feedback.saved = state.feedback.saved.filter((id) => id !== activity.id);
-    if (turn?.picks) {
+    if (turn?.picks?.some((pick) => pick.activity.id === activity.id)) {
+      ++requestSequence;
       turn.picks = turn.picks.filter((pick) => pick.activity.id !== activity.id);
       turn.smart = false;
-      turn.assistant = introTemplate(state.profile, turn.picks, [], turn.needs ?? [], turn.mention ?? '');
+      turn.thinking = false;
+      turn.assistant = turn.picks.length ? introTemplate(state.profile, turn.picks, [], turn.needs ?? [], turn.mention ?? '') : '';
+      if (!turn.picks.length) turn.user = undefined;
     }
     persist();
     sheet.close();
@@ -421,7 +430,7 @@ function trySample() {
   cancelWalkthrough();
   ++requestSequence;
   editing = null;
-  walkthrough = { steps: sampleWalkthrough(), index: 0, busy: false, lastAdvance: -Infinity, timer: null, initialized: false };
+  walkthrough = { steps: sampleWalkthrough(), index: 0, busy: false, lastAdvance: -Infinity, lastWheel: -Infinity, timer: null, initialized: false };
   go('chat');
   return true;
 }
@@ -482,13 +491,18 @@ function finishSample() {
   resetTurn();
   turn.assistant = '';
   renderChat();
+  document.querySelector('#chat-title').focus({ preventScroll: true });
 }
 document.querySelector('#sample-next').addEventListener('click', () => advanceSample());
 document.querySelector('#sample-skip').addEventListener('click', finishSample);
 document.querySelector('#more-ideas').addEventListener('click', () => requestIdeas(QUICK_REQUESTS.at(-1)));
 const atTranscriptBottom = () => log.scrollTop + log.clientHeight >= log.scrollHeight - 3;
 log.addEventListener('wheel', (event) => {
-  if (walkthrough && event.deltaY > 0 && atTranscriptBottom()) advanceSample(true);
+  if (!walkthrough) return;
+  const now = performance.now();
+  const paused = now - walkthrough.lastWheel >= 200;
+  walkthrough.lastWheel = now;
+  if (paused && event.deltaY > 0 && atTranscriptBottom()) advanceSample(true);
 }, { passive: true });
 let touchStart = null;
 let touchAtBottom = false;
@@ -722,7 +736,7 @@ function renderAbout() {
   const copy = el('div', undefined, 'copy-card');
   screen.append(copy);
   for (const text of ['Silver Lining suggests activities that fit the person you care for.',
-    'Everything you enter stays on this device. Smart mode downloads its model once from Hugging Face and jsDelivr.',
+    'Everything you enter stays on this device. Smart mode downloads its model once from Hugging Face, jsDelivr and GitHub.',
     'Ideas only, not medical advice. AFA Helpline: 866-232-8484.', 'A student prototype for an AP Psychology project.']) copy.append(el('p', text));
   const sources = el('details');
   sources.append(el('summary', 'Sources'));

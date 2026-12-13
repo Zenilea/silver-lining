@@ -92,52 +92,57 @@ test('picked-title allowance uses whole words', () => {
 });
 
 
-test('validReply accepts and trims a short caregiver reply', () => {
-  assert.equal(validReply('  That sounds hard. Try a familiar moment with Walter.  ', []), 'That sounds hard. Try a familiar moment with Walter.');
+test('validReply accepts and trims a reply naming the person', () => {
+  assert.equal(validReply('  That sounds hard. Try a familiar moment with Walter.  ', 'Walter', []),
+    'That sounds hard. Try a familiar moment with Walter.');
 });
-
+test('validReply requires the literal profile name', () => {
+  for (const name of ['', ' ', undefined, null, 42]) assert.equal(validReply('Music with Walter.', name, []), null);
+  assert.equal(validReply('Try a familiar moment together.', 'Walter', []), null);
+  assert.equal(validReply('Heather may enjoy music together.', 'Heather', []), 'Heather may enjoy music together.');
+});
 test('validReply rejects empty, long and non-string responses', () => {
-  for (const text of ['', ' ', 'x'.repeat(301), null, 42]) assert.equal(validReply(text, []), null);
+  for (const text of ['', ' ', 'Walter' + 'x'.repeat(295), null, 42]) assert.equal(validReply(text, 'Walter', []), null);
+  const max = 'Walter ' + 'x'.repeat(293);
+  assert.equal(validReply(max, 'Walter', []), max);
 });
-
-for (const text of ['<b>hello</b>', 'hello >', 'http://example.com', 'www.example.com',
-  'Improve memory.', 'Brain healing.', 'She may enjoy this.', 'Their favorite music.']) {
-  test('validReply rejects unsafe reply: ' + text, () => assert.equal(validReply(text, []), null));
+for (const text of ['<b>hello</b>', 'hello >', 'http://example.com', 'https://example.com', 'www.example.com']) {
+  test('validReply rejects unsafe markup or URL: ' + text, () => assert.equal(validReply('Walter: ' + text, 'Walter', []), null));
 }
-
+for (const word of ['cure', 'slow', 'prevent', 'reverse', 'treat', 'medical', 'dose', 'diagnosis',
+  'improvement', 'memory', 'memories', 'brain', 'healing', 'therapy-like', 'symptoms', 'sharp',
+  'disease', 'dementia', 'Alzheimer', 'cognitive', 'decline', 'he', 'she', 'his', 'her', 'him',
+  'hers', 'himself', 'herself', 'they', 'them', 'their', 'theirs', 'themselves']) {
+  test('reply retains medical or pronoun restriction: ' + word, () => {
+    assert.equal(validReply('Walter and ' + word.toUpperCase() + '.', 'Walter', []), null);
+  });
+}
 for (const word of ['walk', 'walking', 'outside', 'outdoors', 'drive', 'driving', 'stairs', 'cook', 'cooking', 'stove', 'knife', 'tool', 'tools']) {
   test('validReply limits ' + word + ' to picked titles', () => {
-    assert.equal(validReply('Try ' + word + '.', []), null);
-    assert.equal(validReply('Try ' + word + '.', ['An idea about ' + word.toUpperCase()]), 'Try ' + word + '.');
+    const text = 'Walter may enjoy ' + word + '.';
+    assert.equal(validReply(text, 'Walter', []), null);
+    assert.equal(validReply(text, 'Walter', ['An idea about ' + word.toUpperCase()]), text);
   });
 }
-
-
-test('reply retains every medical and pronoun restriction of the earlier guard', () => {
-  for (const word of ['cure', 'slow', 'prevent', 'reverse', 'treat', 'medical', 'dose', 'diagnosis',
-    'improvement', 'memory', 'memories', 'brain', 'healing', 'therapy-like', 'symptoms', 'sharp',
-    'disease', 'dementia', 'Alzheimer', 'cognitive', 'decline', 'he', 'she', 'his', 'her', 'him',
-    'hers', 'himself', 'herself', 'they', 'them', 'their', 'theirs', 'themselves']) {
-    assert.equal(validReply('Walter and ' + word.toUpperCase() + '.', []), null, word);
-  }
-  assert.equal(validReply('Heather may enjoy music together.', []), 'Heather may enjoy music together.');
-  assert.equal(validReply('x'.repeat(300), []), 'x'.repeat(300));
-  assert.equal(validReply('Try walking.', ['Walk together']), null);
+test('picked-title allowances use whole words', () => {
+  assert.equal(validReply('Walter may enjoy walking.', 'Walter', ['Walk together']), null);
 });
-
-
-test('reply rejects the wrong-person description from real-model review', () => {
-  assert.equal(validReply('It can be frustrating when a child wants to leave.', []), null);
-  assert.equal(validReply('Try these ideas with the patient.', []), null);
-});
-
 for (const word of ['child', 'children', 'kid', 'kids', 'baby', 'toddler', 'infant', 'boy', 'girl',
-  'patient', 'patients', 'senile', 'demented', 'crazy', 'suffer', 'suffers', 'suffering', 'victim']) {
-  test('reply rejects disrespectful or wrong-person word: ' + word, () => {
-    assert.equal(validReply('A moment with ' + word.toUpperCase() + '.', []), null);
+  'patient', 'patients', 'senile', 'demented', 'crazy', 'suffer', 'suffers', 'suffering', 'victim',
+  'poor', 'sweet', 'sweetie', 'sweetheart', 'honey', 'dear', 'dearie', 'little', 'cute', 'dad', 'daddy',
+  'mom', 'mommy', 'mother', 'father', 'husband', 'wife', 'grandma', 'grandpa', 'grandmother', 'grandfather',
+  'doctor', 'pill', 'pills', 'drug', 'drugs', 'reduce', 'reduces', 'lower', 'lowers', 'relieve', 'relieves',
+  'agitation', 'stress', 'Maria', 'James', 'Ann']) {
+  test('reply rejects context or medical word: ' + word, () => {
+    assert.equal(validReply('Walter and ' + word.toUpperCase() + '.', 'Walter', []), null);
   });
 }
-
+for (const text of ['It can be frustrating when a child wants to leave.', 'Try these ideas with the patient.',
+  'Poor Walter, the little sweetie, may like these.', 'Your dad Walter may enjoy these.',
+  "These can reduce Walter's agitation and lower stress.", 'Ask a doctor about extra pills for Walter.',
+  'Music is there whenever you and Ann like.']) {
+  test('reply rejects independent-review example: ' + text, () => assert.equal(validReply(text, 'Walter', []), null));
+}
 test('reply context restrictions match whole words', () => {
-  assert.equal(validReply('Patiently share music with Walter.', []), 'Patiently share music with Walter.');
+  assert.equal(validReply('Patiently share music with Walter.', 'Walter', []), 'Patiently share music with Walter.');
 });
