@@ -1,0 +1,8 @@
+{
+  "name": "silver-lining",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}
